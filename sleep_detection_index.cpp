@@ -319,8 +319,6 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
             <button class="button danger" onclick="stopStream()">⏹️ Detener Stream</button>
             <button class="button warning" onclick="testAlarm()">🔊 Probar Alarma</button>
             <button class="button" onclick="checkStreamStatus()" style="background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%);">🔄 Verificar Stream</button>
-            <button class="button" onclick="checkServerStatus()" style="background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);">🔍 Probar Servidores</button>
-            <button class="button" onclick="debugServers()" style="background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);">🐛 Debug Detallado</button>
         </div>
         
         <div class="instructions">
@@ -397,87 +395,12 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
             }
         }
         
-        // Función para verificar el estado del servidor
-        function checkServerStatus() {
-            fetch('/status')
-                .then(response => {
-                    if (response.ok) {
-                        console.log('Servidor web respondiendo correctamente');
-                        return response.json();
-                    } else {
-                        throw new Error('Servidor web no responde');
-                    }
-                })
-                .then(data => {
-                    console.log('Estado del servidor web:', data);
-                    updateStatus('Servidor web funcionando correctamente', 'normal');
-                    // Detectar puerto de stream
-                    detectStreamPort();
-                })
-                .catch(error => {
-                    console.error('Error al verificar servidor web:', error);
-                    updateStatus('Error: Servidor web no disponible', 'alert');
-                });
-        }
-        
-        // Función para debug detallado de servidores
-        function debugServers() {
-            console.log('=== DEBUG DE SERVIDORES ===');
-            console.log('URL actual:', window.location.href);
-            console.log('Hostname:', window.location.hostname);
-            console.log('Puerto actual:', window.location.port || 80);
-            
-            // Probar servidor web
-            fetch('/status')
-                .then(response => {
-                    console.log('Servidor web (puerto ' + (window.location.port || 80) + '):', response.ok ? 'OK' : 'ERROR');
-                    return response.json();
-                })
-                .then(data => {
-                    console.log('Datos del servidor web:', data);
-                })
-                .catch(error => {
-                    console.error('Error servidor web:', error);
-                });
-            
-            // Probar stream en el mismo puerto
-            const streamUrl = window.location.protocol + '//' + window.location.hostname + (window.location.port ? ':' + window.location.port : '') + '/stream';
-            console.log('Probando stream en:', streamUrl);
-            
-            const testImg = new Image();
-            testImg.onload = function() {
-                console.log('✅ Stream funciona correctamente');
-            };
-            testImg.onerror = function() {
-                console.log('❌ Stream falla');
-            };
-            testImg.src = streamUrl + '?t=' + new Date().getTime();
-        }
-        
         // Función para detectar el puerto correcto del stream
         function detectStreamPort() {
             // Ahora el stream está en el mismo puerto que la página web
             window.streamPort = window.location.port || 80;
             console.log('Stream en el mismo puerto:', window.streamPort);
             updateStatus('Stream disponible en puerto: ' + window.streamPort, 'normal');
-        }
-        
-        // Función para verificar específicamente el servidor de stream
-        function checkStreamServer() {
-            const streamUrl = window.location.protocol + '//' + window.location.hostname + (window.location.port ? ':' + window.location.port : '') + '/stream';
-            console.log('Verificando servidor de stream en:', streamUrl);
-            
-            // Crear una imagen temporal para probar la conexión
-            const testImg = new Image();
-            testImg.onload = function() {
-                console.log('Servidor de stream funcionando correctamente');
-                updateStatus('Servidor de stream disponible', 'normal');
-            };
-            testImg.onerror = function() {
-                console.error('Servidor de stream no disponible');
-                updateStatus('Error: Servidor de stream no disponible', 'alert');
-            };
-            testImg.src = streamUrl + '?t=' + new Date().getTime();
         }
         
         // Función para iniciar el stream
@@ -785,9 +708,9 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
         // Inicializar
         updateStatus('Sistema listo. Presiona "📹 Iniciar Stream" para comenzar la transmisión de video.', 'normal');
         
-        // Verificar estado del servidor al cargar
+        // Detectar puerto de stream al cargar
         setTimeout(() => {
-            checkServerStatus();
+            detectStreamPort();
         }, 1000);
         
         // NO iniciar stream automáticamente - esperar que el usuario presione el botón
