@@ -1,178 +1,189 @@
-# DIAGNÓSTICO DE PROBLEMAS DEL SERVIDOR
+# Diagnóstico de Problemas del Servidor
 
-## Problema: No se puede acceder al servidor web
+## 🔴 **Problema: No se puede ingresar al servidor**
 
-### Síntomas:
-- No se puede cargar la IP del ESP32
-- Error de conexión al intentar acceder al servidor
-- El ESP32 no responde a peticiones HTTP
+### 📋 **Pasos de Diagnóstico**
 
-### Soluciones Implementadas:
+#### **1. Verificar Serial Monitor**
+Abre el Serial Monitor (115200 baud) y busca estos mensajes:
 
-#### 1. Servidor Unificado con Fallback
-- **Primer intento**: Servidor unificado en puerto 80
-- **Fallback**: Si falla, usa servidores separados (puerto 80 + 81)
-
-#### 2. Configuración Mejorada
-- Aumentado `max_open_sockets` a 10 para el stream
-- Configuración de `lru_purge_enable = true`
-- Mejor manejo de errores y logging
-
-### Pasos de Diagnóstico:
-
-#### Paso 1: Verificar Serial Monitor
 ```
-1. Abrir Arduino IDE
-2. Ir a Herramientas > Monitor Serie
-3. Configurar velocidad a 115200 baudios
-4. Reiniciar el ESP32
-5. Buscar estos mensajes:
-```
-
-**Mensajes esperados:**
-```
-=== INICIANDO SERVIDOR UNIFICADO ===
-Configurando servidor unificado en puerto: 80
-Max open sockets: 10
-Servidor HTTP iniciado correctamente
-Handler index: OK
-Handler control: OK
-Handler status: OK
-Handler capture: OK
-Handler stream: OK
-Handler sleep_detection: OK
-=== SERVIDOR UNIFICADO INICIADO EXITOSAMENTE ===
-IP del ESP32: 192.168.x.x
-Página principal: http://192.168.x.x
-Stream: http://192.168.x.x/stream
-Status: http://192.168.x.x/status
-================================================
+=== INICIANDO SERVIDOR ===
+Configuración del servidor:
+  Puerto: 80
+  Max handlers: 16
+  Max sockets: 7
+  Timeout recv: 30 segundos
+  Timeout send: 30 segundos
+  LRU purge: Habilitado
+Iniciando servidor en puerto: 80
+✅ Servidor iniciado correctamente
+✓ Handler index registrado
+✓ Handler control registrado
+✓ Handler status registrado
+✓ Handler capture registrado
+✓ Handler stream registrado
+✓ Handler sleep_detection registrado
+✓ Handler stream_status registrado
+✅ Todos los handlers registrados correctamente
+=== SERVIDOR LISTO ===
+🌐 IP: 192.168.1.100
+📡 Web: http://192.168.1.100
+🎥 Stream: http://192.168.1.100/stream
+📊 Status: http://192.168.1.100/status
+🔍 Stream Status: http://192.168.1.100/stream_status
+🎵 Señal WiFi: -45 dBm
+======================
 ```
 
-**Si hay errores:**
-```
-ERROR al iniciar servidor unificado: [código de error]
-Intentando con servidores separados...
-=== INICIANDO SERVIDORES SEPARADOS ===
-```
+#### **2. Verificar Estado WiFi**
+Busca estos mensajes de WiFi:
 
-#### Paso 2: Verificar Conexión WiFi
 ```
-1. En el Serial Monitor, buscar:
-   - "WiFi conectado"
-   - "IP del ESP32: [IP]"
-2. Verificar que la IP sea válida (no 0.0.0.0)
-3. Confirmar que estás en la misma red WiFi
-```
-
-#### Paso 3: Probar Acceso
-```
-1. Abrir navegador
-2. Intentar acceder a: http://[IP_DEL_ESP32]
-3. Si no funciona, probar: http://[IP_DEL_ESP32]/status
-4. Si hay servidores separados, probar: http://[IP_DEL_ESP32]:81/stream
+=== CONFIGURACION WIFI MEJORADA ===
+Configurando WiFi con SSID: TU_SSID
+Auto-reconexión: Habilitada
+Sleep WiFi: Deshabilitado
+Conectando al WiFi...
+✅ WiFi conectado exitosamente!
+📡 Direccion IP: 192.168.1.100
+📶 Señal RSSI: -45 dBm (Excelente)
+🔒 Tipo de encriptación: WPA2-PSK
+🌐 DNS: Google DNS (8.8.8.8, 8.8.4.4)
 ```
 
-#### Paso 4: Diagnóstico de Red
-```
-1. Abrir CMD/PowerShell
-2. Ejecutar: ping [IP_DEL_ESP32]
-3. Si no responde, problema de red
-4. Si responde, problema del servidor
-```
+### 🔍 **Posibles Causas y Soluciones**
 
-### Soluciones por Tipo de Error:
+#### **❌ Problema 1: WiFi no conectado**
+**Síntomas:**
+- Mensaje: "⚠️ ADVERTENCIA: WiFi no conectado, pero iniciando servidor de todos modos"
+- No se muestra IP en el Serial Monitor
 
-#### Error: "ERR_CONNECTION_REFUSED"
-**Causa:** Servidor no iniciado o puerto bloqueado
-**Solución:**
-1. Verificar mensajes del Serial Monitor
-2. Reiniciar el ESP32
-3. Verificar que no haya otro dispositivo usando el puerto 80
+**Soluciones:**
+1. **Verificar credenciales WiFi** en `config.h`
+2. **Reiniciar el router**
+3. **Acercar el ESP32 al router**
+4. **Verificar que el router esté funcionando**
 
-#### Error: "ERR_NAME_NOT_RESOLVED"
-**Causa:** Problema de DNS o IP incorrecta
-**Solución:**
-1. Usar IP directa en lugar de nombre
-2. Verificar IP en Serial Monitor
-3. Confirmar conexión WiFi
+#### **❌ Problema 2: Puerto 80 ocupado**
+**Síntomas:**
+- Error: "❌ ERROR al iniciar servidor"
+- Mensaje sobre puerto alternativo 8080
 
-#### Error: "ERR_TIMED_OUT"
-**Causa:** Servidor lento o sobrecargado
-**Solución:**
-1. Esperar más tiempo
-2. Reiniciar el ESP32
-3. Verificar memoria disponible
+**Soluciones:**
+1. **Usar el puerto alternativo**: `http://IP:8080`
+2. **Reiniciar el ESP32**
+3. **Verificar que no haya otros servicios en puerto 80**
 
-### Configuración de Red:
+#### **❌ Problema 3: Memoria insuficiente**
+**Síntomas:**
+- Error de memoria en compilación
+- Servidor no inicia
 
-#### Firewall
-```
-1. Verificar que el firewall no bloquee el puerto 80
-2. Agregar excepción para el ESP32 si es necesario
-3. Desactivar temporalmente el firewall para pruebas
-```
+**Soluciones:**
+1. **Reducir calidad JPEG**: Cambiar `CAMERA_JPEG_QUALITY` a 20 en `config.h`
+2. **Reducir frame size**: Cambiar a `FRAMESIZE_VGA`
+3. **Deshabilitar funciones no esenciales**
 
-#### Router
-```
-1. Verificar que el ESP32 tenga IP fija o DHCP estable
-2. Confirmar que no haya restricciones de puertos
-3. Verificar que ambos dispositivos estén en la misma red
-```
+#### **❌ Problema 4: IP no accesible**
+**Síntomas:**
+- Servidor inicia correctamente
+- IP se muestra en Serial Monitor
+- No se puede acceder desde el navegador
 
-### Comandos de Prueba:
+**Soluciones:**
+1. **Verificar que estés en la misma red WiFi**
+2. **Probar con IP directa**: `http://192.168.1.100`
+3. **Verificar firewall del router**
+4. **Probar desde otro dispositivo**
 
-#### Desde CMD/PowerShell:
-```bash
-# Ping al ESP32
-ping [IP_DEL_ESP32]
+### 🛠️ **Comandos de Verificación**
 
-# Verificar puerto 80
-telnet [IP_DEL_ESP32] 80
-
-# Verificar puerto 81 (si hay servidores separados)
-telnet [IP_DEL_ESP32] 81
-
-# Usar curl para probar endpoints
-curl http://[IP_DEL_ESP32]/status
-curl http://[IP_DEL_ESP32]/stream
-```
-
-#### Desde Navegador:
-```
-- http://[IP_DEL_ESP32] (página principal)
-- http://[IP_DEL_ESP32]/status (estado del sistema)
-- http://[IP_DEL_ESP32]/stream (stream de cámara)
-- http://[IP_DEL_ESP32]:81/stream (stream en puerto separado)
-```
-
-### Logs de Debug:
-
-#### Habilitar Debug Detallado:
+#### **1. Verificar Estado del Servidor**
 ```cpp
-// En config.h, asegurar que esté habilitado:
-#define DEBUG_SERIAL true
-#define DEBUG_WEB true
+// En el Serial Monitor, busca:
+✅ Servidor iniciado correctamente
+✅ Todos los handlers registrados correctamente
+=== SERVIDOR LISTO ===
 ```
 
-#### Verificar Logs:
-```
-1. Serial Monitor: Logs del servidor
-2. Navegador F12: Logs de red
-3. Consola del navegador: Errores JavaScript
-```
-
-### Reinicio Completo:
-```
-1. Desconectar alimentación del ESP32
-2. Esperar 10 segundos
-3. Reconectar alimentación
-4. Verificar Serial Monitor
-5. Probar acceso web
+#### **2. Verificar Estado WiFi**
+```cpp
+// En el Serial Monitor, busca:
+✅ WiFi conectado exitosamente!
+📡 Direccion IP: [IP_ADDRESS]
+📶 Señal RSSI: [RSSI_VALUE] dBm
 ```
 
-### Contacto para Soporte:
-Si el problema persiste después de seguir estos pasos:
-1. Guardar logs completos del Serial Monitor
-2. Anotar mensajes de error exactos
-3. Proporcionar información de red (IP, router, etc.) 
+#### **3. Verificar Endpoints**
+Prueba estos URLs en tu navegador:
+- `http://[IP]/` - Página principal
+- `http://[IP]/status` - Estado del sistema
+- `http://[IP]/sleep_detection` - Interfaz de detección
+- `http://[IP]/stream_status` - Estado del stream
+
+### 🔧 **Soluciones Rápidas**
+
+#### **Solución 1: Reinicio Completo**
+1. **Desconectar alimentación** del ESP32
+2. **Esperar 10 segundos**
+3. **Reconectar alimentación**
+4. **Observar Serial Monitor**
+
+#### **Solución 2: Verificar Configuración WiFi**
+```cpp
+// En config.h, verificar:
+#define WIFI_SSID "TU_SSID_CORRECTO"
+#define WIFI_PASSWORD "TU_PASSWORD_CORRECTO"
+```
+
+#### **Solución 3: Usar Puerto Alternativo**
+Si el puerto 80 falla, el sistema automáticamente usa el puerto 8080:
+- `http://[IP]:8080`
+
+#### **Solución 4: Verificar Red**
+1. **Conectar tu dispositivo** a la misma red WiFi
+2. **Verificar que no estés en modo hotspot**
+3. **Probar desde otro dispositivo** (teléfono, tablet)
+
+### 📊 **Información de Debug**
+
+#### **Mensajes Importantes en Serial Monitor**
+```
+✅ = Éxito
+⚠️ = Advertencia (funciona pero con limitaciones)
+❌ = Error (no funciona)
+🔄 = Reintentando
+📡 = Información de red
+📶 = Información de señal
+🌐 = Información de servidor
+```
+
+#### **Estados WiFi**
+```
+WL_CONNECTED = Conectado
+WL_DISCONNECTED = Desconectado
+WL_CONNECT_FAILED = Fallo de conexión
+WL_NO_SSID_AVAIL = SSID no encontrado
+WL_CONNECTION_LOST = Conexión perdida
+```
+
+### 🎯 **Próximos Pasos**
+
+1. **Abrir Serial Monitor** y observar los mensajes
+2. **Identificar el problema** usando la tabla de síntomas
+3. **Aplicar la solución** correspondiente
+4. **Probar acceso** al servidor
+5. **Si persiste**, usar las soluciones rápidas
+
+### 📞 **Soporte Adicional**
+
+Si los problemas persisten:
+1. **Compartir mensajes** del Serial Monitor
+2. **Verificar configuración** de red
+3. **Probar con configuración mínima**
+4. **Consultar documentación** adicional
+
+---
+
+**Nota**: El sistema está diseñado para ser robusto y manejar automáticamente muchos problemas de conectividad. Si el servidor no inicia, revisa primero el Serial Monitor para identificar la causa específica. 

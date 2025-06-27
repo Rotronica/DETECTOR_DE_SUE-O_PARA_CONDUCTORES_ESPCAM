@@ -40,6 +40,11 @@
 extern bool sleepDetectionEnabled;
 extern bool alarmActive;
 
+// Variable para controlar el acceso al stream
+static bool stream_busy = false;
+static unsigned long stream_start_time = 0;
+static const unsigned long STREAM_TIMEOUT = 300000; // 5 minutos de timeout
+
 typedef struct {
         size_t size; //number of values used for filtering
         size_t index; //current value index
@@ -421,6 +426,34 @@ static esp_err_t capture_handler(httpd_req_t *req){
 }
 
 static esp_err_t stream_handler(httpd_req_t *req){
+    // Verificar si el stream ya está ocupado
+    if (stream_busy) {
+        Serial.println("=== STREAM OCUPADO - ACCESO DENEGADO ===");
+        Serial.printf("Cliente rechazado desde: %s\n", req->sess_ctx ? "Sesión activa" : "Sin sesión");
+        
+        // Enviar respuesta JSON indicando que el stream está ocupado
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+        
+        unsigned long elapsed_time = (millis() - stream_start_time) / 1000;
+        unsigned long remaining_time = (STREAM_TIMEOUT / 1000) - elapsed_time;
+        
+        char response[512];
+        snprintf(response, sizeof(response), 
+                "{\"status\":\"busy\",\"message\":\"El video stream está siendo utilizado por otro dispositivo. Intenta nuevamente en %lu segundos.\",\"elapsed_time\":%lu,\"remaining_time\":%lu,\"timeout\":%lu}",
+                remaining_time, elapsed_time, remaining_time, STREAM_TIMEOUT / 1000);
+        
+        return httpd_resp_send(req, response, strlen(response));
+    }
+    
+    // Marcar el stream como ocupado
+    stream_busy = true;
+    stream_start_time = millis();
+    
+    Serial.println("=== STREAM HANDLER INICIADO ===");
+    Serial.printf("Cliente conectado desde: %s\n", req->sess_ctx ? "Sesión activa" : "Sin sesión");
+    Serial.printf("Stream marcado como ocupado. Tiempo: %lu\n", stream_start_time);
+    
     camera_fb_t * fb = NULL;
     esp_err_t res = ESP_OK;
     size_t _jpg_buf_len = 0;
@@ -439,13 +472,11 @@ static esp_err_t stream_handler(httpd_req_t *req){
     if(!last_frame) {
         last_frame = esp_timer_get_time();
     }
-
-    Serial.println("=== STREAM HANDLER INICIADO ===");
-    Serial.printf("Cliente conectado desde: %s\n", req->sess_ctx ? "Sesión activa" : "Sin sesión");
     
     res = httpd_resp_set_type(req, _STREAM_CONTENT_TYPE);
     if(res != ESP_OK){
         Serial.printf("Error al establecer tipo de contenido: %s\n", esp_err_to_name(res));
+        stream_busy = false; // Liberar el stream en caso de error
         return res;
     }
 
@@ -460,6 +491,12 @@ static esp_err_t stream_handler(httpd_req_t *req){
     Serial.println("Headers configurados, iniciando loop de stream");
 
     while(true){
+        // Verificar timeout del stream
+        if (millis() - stream_start_time > STREAM_TIMEOUT) {
+            Serial.println("=== TIMEOUT DEL STREAM - LIBERANDO ===");
+            break;
+        }
+        
         detected = false;
         face_id = 0;
         fb = esp_camera_fb_get();
@@ -618,9 +655,11 @@ static esp_err_t stream_handler(httpd_req_t *req){
         );
     }
 
+    // Liberar el stream al terminar
+    stream_busy = false;
+    Serial.printf("=== STREAM LIBERADO - Duración: %lu ms ===\n", millis() - stream_start_time);
     last_frame = 0;
     Serial.println("=== STREAM HANDLER TERMINADO ===");
-    Serial.printf("Razón de terminación: %s\n", esp_err_to_name(res));
     return res;
 }
 
@@ -780,15 +819,51 @@ static esp_err_t sleep_detection_handler(httpd_req_t *req){
     return httpd_resp_send(req, sleep_detection_html, strlen(sleep_detection_html));
 }
 
+static esp_err_t stream_status_handler(httpd_req_t *req){
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    
+    if (stream_busy) {
+        unsigned long elapsed_time = (millis() - stream_start_time) / 1000;
+        unsigned long remaining_time = (STREAM_TIMEOUT / 1000) - elapsed_time;
+        
+        char response[512];
+        snprintf(response, sizeof(response), 
+                "{\"status\":\"busy\",\"message\":\"El video stream está siendo utilizado por otro dispositivo\",\"elapsed_time\":%lu,\"remaining_time\":%lu,\"timeout\":%lu}",
+                elapsed_time, remaining_time, STREAM_TIMEOUT / 1000);
+        
+        Serial.printf("Stream Status: Ocupado - Tiempo transcurrido: %lu s, Restante: %lu s\n", elapsed_time, remaining_time);
+        return httpd_resp_send(req, response, strlen(response));
+    } else {
+        const char* response = "{\"status\":\"available\",\"message\":\"El video stream está disponible\"}";
+        Serial.println("Stream Status: Disponible");
+        return httpd_resp_send(req, response, strlen(response));
+    }
+}
+
 void startCameraServer(){
     Serial.println("=== INICIANDO SERVIDOR ===");
     
-    // Configuración básica del servidor
+    // Configuración básica del servidor mejorada
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.max_uri_handlers = 16;
     config.max_open_sockets = 7;
     config.lru_purge_enable = true;
+    
+    // Configuraciones adicionales para mejor estabilidad
+    config.recv_wait_timeout = 30;  // Timeout de recepción de 30 segundos
+    config.send_wait_timeout = 30;  // Timeout de envío de 30 segundos
+    config.max_resp_headers = 8;    // Máximo número de headers de respuesta
+    config.backlog_conn = 5;        // Conexiones en cola
+    
+    Serial.printf("Configuración del servidor:\n");
+    Serial.printf("  Puerto: %d\n", config.server_port);
+    Serial.printf("  Max handlers: %d\n", config.max_uri_handlers);
+    Serial.printf("  Max sockets: %d\n", config.max_open_sockets);
+    Serial.printf("  Timeout recv: %d segundos\n", config.recv_wait_timeout);
+    Serial.printf("  Timeout send: %d segundos\n", config.send_wait_timeout);
+    Serial.printf("  LRU purge: %s\n", config.lru_purge_enable ? "Habilitado" : "Deshabilitado");
 
     // Configurar handlers
     httpd_uri_t index_uri = {
@@ -833,6 +908,13 @@ void startCameraServer(){
         .user_ctx  = NULL
     };
 
+    httpd_uri_t stream_status_uri = {
+        .uri       = "/stream_status",
+        .method    = HTTP_GET,
+        .handler   = stream_status_handler,
+        .user_ctx  = NULL
+    };
+
     // Inicializar componentes
     ra_filter_init(&ra_filter, 20);
     
@@ -854,57 +936,118 @@ void startCameraServer(){
     
     Serial.printf("Iniciando servidor en puerto: %d\n", config.server_port);
     
+    // Verificar que WiFi esté conectado antes de iniciar el servidor
+    if (WiFi.status() != WL_CONNECTED) {
+        Serial.println("⚠️ ADVERTENCIA: WiFi no conectado, pero iniciando servidor de todos modos");
+        Serial.println("💡 El servidor estará disponible cuando WiFi se conecte");
+    } else {
+        Serial.println("✅ WiFi conectado, iniciando servidor...");
+    }
+    
     // Intentar iniciar el servidor
     esp_err_t result = httpd_start(&camera_httpd, &config);
     if (result == ESP_OK) {
-        Serial.println("Servidor iniciado correctamente");
+        Serial.println("✅ Servidor iniciado correctamente");
         
-        // Registrar handlers uno por uno
+        // Registrar handlers uno por uno con verificación
+        bool allHandlersRegistered = true;
+        
         if (httpd_register_uri_handler(camera_httpd, &index_uri) == ESP_OK) {
             Serial.println("✓ Handler index registrado");
         } else {
             Serial.println("✗ Error registrando handler index");
+            allHandlersRegistered = false;
         }
         
         if (httpd_register_uri_handler(camera_httpd, &cmd_uri) == ESP_OK) {
             Serial.println("✓ Handler control registrado");
         } else {
             Serial.println("✗ Error registrando handler control");
+            allHandlersRegistered = false;
         }
         
         if (httpd_register_uri_handler(camera_httpd, &status_uri) == ESP_OK) {
             Serial.println("✓ Handler status registrado");
         } else {
             Serial.println("✗ Error registrando handler status");
+            allHandlersRegistered = false;
         }
         
         if (httpd_register_uri_handler(camera_httpd, &capture_uri) == ESP_OK) {
             Serial.println("✓ Handler capture registrado");
         } else {
             Serial.println("✗ Error registrando handler capture");
+            allHandlersRegistered = false;
         }
         
         if (httpd_register_uri_handler(camera_httpd, &stream_uri) == ESP_OK) {
             Serial.println("✓ Handler stream registrado");
         } else {
             Serial.println("✗ Error registrando handler stream");
+            allHandlersRegistered = false;
         }
         
         if (httpd_register_uri_handler(camera_httpd, &sleep_detection_uri) == ESP_OK) {
             Serial.println("✓ Handler sleep_detection registrado");
         } else {
             Serial.println("✗ Error registrando handler sleep_detection");
+            allHandlersRegistered = false;
+        }
+        
+        if (httpd_register_uri_handler(camera_httpd, &stream_status_uri) == ESP_OK) {
+            Serial.println("✓ Handler stream_status registrado");
+        } else {
+            Serial.println("✗ Error registrando handler stream_status");
+            allHandlersRegistered = false;
+        }
+        
+        if (allHandlersRegistered) {
+            Serial.println("✅ Todos los handlers registrados correctamente");
+        } else {
+            Serial.println("⚠️ Algunos handlers no se registraron correctamente");
         }
         
         Serial.println("=== SERVIDOR LISTO ===");
-        Serial.printf("IP: %s\n", WiFi.localIP().toString().c_str());
-        Serial.printf("Web: http://%s\n", WiFi.localIP().toString().c_str());
-        Serial.printf("Stream: http://%s/stream\n", WiFi.localIP().toString().c_str());
-        Serial.printf("Status: http://%s/status\n", WiFi.localIP().toString().c_str());
+        
+        // Mostrar información de conexión si WiFi está disponible
+        if (WiFi.status() == WL_CONNECTED) {
+            Serial.printf("🌐 IP: %s\n", WiFi.localIP().toString().c_str());
+            Serial.printf("📡 Web: http://%s\n", WiFi.localIP().toString().c_str());
+            Serial.printf("🎥 Stream: http://%s/stream\n", WiFi.localIP().toString().c_str());
+            Serial.printf("📊 Status: http://%s/status\n", WiFi.localIP().toString().c_str());
+            Serial.printf("🔍 Stream Status: http://%s/stream_status\n", WiFi.localIP().toString().c_str());
+            Serial.printf("🎵 Señal WiFi: %d dBm\n", WiFi.RSSI());
+        } else {
+            Serial.println("🌐 IP: No disponible (WiFi no conectado)");
+            Serial.println("📡 Web: No disponible hasta que WiFi se conecte");
+            Serial.println("💡 El servidor está funcionando pero necesita WiFi para ser accesible");
+        }
+        
         Serial.println("======================");
         
     } else {
-        Serial.printf("ERROR al iniciar servidor: %s\n", esp_err_to_name(result));
-        Serial.println("El servidor no estará disponible");
+        Serial.printf("❌ ERROR al iniciar servidor: %s\n", esp_err_to_name(result));
+        Serial.println("💡 Posibles causas:");
+        Serial.println("   - Puerto 80 ya está en uso");
+        Serial.println("   - Memoria insuficiente");
+        Serial.println("   - Configuración incorrecta");
+        
+        // Intentar con configuración alternativa
+        Serial.println("🔄 Intentando con configuración alternativa...");
+        config.server_port = 8080;
+        config.max_open_sockets = 5;
+        
+        result = httpd_start(&camera_httpd, &config);
+        if (result == ESP_OK) {
+            Serial.printf("✅ Servidor iniciado en puerto alternativo: %d\n", config.server_port);
+            if (WiFi.status() == WL_CONNECTED) {
+                Serial.printf("🌐 Accede a: http://%s:%d\n", WiFi.localIP().toString().c_str(), config.server_port);
+            } else {
+                Serial.printf("🌐 Puerto: %d (WiFi no conectado)\n", config.server_port);
+            }
+        } else {
+            Serial.printf("❌ Error también en puerto alternativo: %s\n", esp_err_to_name(result));
+            Serial.println("El servidor no estará disponible");
+        }
     }
 }

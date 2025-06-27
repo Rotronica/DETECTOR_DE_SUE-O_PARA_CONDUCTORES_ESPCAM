@@ -308,12 +308,17 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
                 ⚠️ ¡ALERTA DE SUENO! ⚠️<br>
                 <small>¡Manten los ojos abiertos!</small>
             </div>
+            <div id="streamBusyOverlay" class="alert-overlay" style="background: rgba(255, 165, 0, 0.9); display: none;">
+                📹 STREAM OCUPADO 📹<br>
+                <small>Esperando disponibilidad...</small>
+            </div>
         </div>
         
         <div class="controls">
             <button class="button" onclick="startStream()">📹 Iniciar Stream</button>
             <button class="button danger" onclick="stopStream()">⏹️ Detener Stream</button>
             <button class="button warning" onclick="testAlarm()">🔊 Probar Alarma</button>
+            <button class="button" onclick="checkStreamStatus()" style="background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%);">🔄 Verificar Stream</button>
             <button class="button" onclick="checkServerStatus()" style="background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);">🔍 Probar Servidores</button>
             <button class="button" onclick="debugServers()" style="background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);">🐛 Debug Detallado</button>
         </div>
@@ -323,10 +328,12 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
             <ul>
                 <li><strong>Activa la "Deteccion de Sueno"</strong> para comenzar el monitoreo automatico</li>
                 <li><strong>Inicia el Stream</strong> para ver la imagen de la camara en tiempo real</li>
+                <li><strong>Si el stream está ocupado:</strong> Se mostrará un mensaje indicando que otro usuario está viendo el video. El sistema verificará automáticamente cada 5 segundos.</li>
                 <li><strong>Observa los cuadrados alrededor de los ojos:</strong> Verdes = ojos abiertos, Rojos = ojos cerrados</li>
                 <li><strong>El sistema activara automaticamente</strong> una alarma visual y sonora cuando detecte ojos cerrados</li>
                 <li><strong>Manten los ojos abiertos</strong> mientras conduces para evitar la activacion de la alarma</li>
                 <li><strong>Usa "Probar Alarma"</strong> para verificar que el sistema funciona correctamente</li>
+                <li><strong>Usa "Verificar Stream"</strong> para comprobar manualmente el estado del video stream</li>
             </ul>
         </div>
     </div>
@@ -513,7 +520,50 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
         // Función auxiliar para iniciar el stream
         function initiateStream() {
             const streamUrl = window.location.protocol + '//' + window.location.hostname + (window.location.port ? ':' + window.location.port : '') + '/stream';
-            console.log('Intentando conectar al stream en:', streamUrl);
+            console.log('Verificando estado del stream antes de conectar...');
+            updateStatus('Verificando disponibilidad del stream...', 'warning');
+            
+            // Primero verificar si el stream está disponible
+            fetch('/stream_status')
+                .then(response => response.json())
+                .then(data => {
+                    console.log('Estado del stream:', data);
+                    
+                    if (data.status === 'busy') {
+                        // El stream está ocupado, mostrar mensaje
+                        const remainingTime = data.remaining_time || 0;
+                        updateStatus('El video stream está ocupado por otro dispositivo. Tiempo restante: ' + remainingTime + 's', 'warning');
+                        
+                        // Mostrar overlay de stream ocupado
+                        showStreamBusyOverlay(data.elapsed_time, data.timeout);
+                        
+                        // Programar verificación periódica del estado
+                        setTimeout(() => {
+                            checkStreamStatus();
+                        }, 5000); // Verificar cada 5 segundos
+                        
+                        return;
+                    } else if (data.status === 'available') {
+                        // El stream está disponible, proceder con la conexión
+                        console.log('Stream disponible, conectando...');
+                        connectToStream(streamUrl);
+                    } else {
+                        throw new Error('Estado de stream desconocido: ' + data.status);
+                    }
+                })
+                .catch(error => {
+                    console.error('Error al verificar estado del stream:', error);
+                    updateStatus('Error al verificar disponibilidad del stream', 'alert');
+                    
+                    // Intentar conectar directamente como fallback
+                    console.log('Intentando conexión directa como fallback...');
+                    connectToStream(streamUrl);
+                });
+        }
+        
+        // Función para conectar al stream
+        function connectToStream(streamUrl) {
+            console.log('Conectando al stream en:', streamUrl);
             updateStatus('Conectando al stream...', 'warning');
             
             // Configurar el manejo de eventos antes de cambiar src
@@ -521,6 +571,7 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
                 console.log('Stream cargado correctamente');
                 updateStatus('Stream de camara iniciado', 'normal');
                 streamActive = true;
+                hideStreamBusyOverlay(); // Ocultar overlay si estaba visible
             };
             
             streamImg.onerror = function() {
@@ -533,13 +584,92 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
                     if (!streamActive) {
                         console.log('Reintentando conexión al stream...');
                         updateStatus('Reintentando conexión...', 'warning');
-                        streamImg.src = streamUrl + '?t=' + new Date().getTime();
+                        initiateStream(); // Usar la función completa para verificar estado
                     }
                 }, 3000);
             };
             
             // Agregar timestamp para evitar cache
             streamImg.src = streamUrl + '?t=' + new Date().getTime();
+        }
+        
+        // Función para verificar el estado del stream periódicamente
+        function checkStreamStatus() {
+            console.log('Verificando estado del stream...');
+            updateStatus('Verificando estado del stream...', 'warning');
+            
+            fetch('/stream_status')
+                .then(response => response.json())
+                .then(data => {
+                    console.log('Estado del stream:', data);
+                    
+                    if (data.status === 'available') {
+                        if (!streamActive) {
+                            console.log('Stream disponible, conectando...');
+                            updateStatus('Stream disponible, conectando...', 'normal');
+                            hideStreamBusyOverlay();
+                            initiateStream();
+                        } else {
+                            updateStatus('Stream disponible y activo', 'normal');
+                        }
+                    } else if (data.status === 'busy') {
+                        // Actualizar el overlay con el nuevo tiempo
+                        updateStreamBusyOverlay(data.elapsed_time, data.timeout);
+                        const remainingTime = data.remaining_time || 0;
+                        updateStatus('Stream ocupado por otro dispositivo. Tiempo restante: ' + remainingTime + 's', 'warning');
+                        
+                        // Si no está activo, programar verificación automática
+                        if (!streamActive) {
+                            setTimeout(() => {
+                                checkStreamStatus();
+                            }, 5000);
+                        }
+                    }
+                })
+                .catch(error => {
+                    console.error('Error al verificar estado del stream:', error);
+                    updateStatus('Error al verificar estado del stream', 'alert');
+                });
+        }
+        
+        // Función para mostrar overlay de stream ocupado
+        function showStreamBusyOverlay(elapsedTime, timeout) {
+            const overlay = document.getElementById('streamBusyOverlay');
+            if (overlay) {
+                overlay.style.display = 'block';
+                updateStreamBusyOverlay(elapsedTime, timeout);
+            }
+        }
+        
+        // Función para actualizar el overlay de stream ocupado
+        function updateStreamBusyOverlay(elapsedTime, timeout) {
+            const overlay = document.getElementById('streamBusyOverlay');
+            if (overlay) {
+                const remainingTime = timeout - elapsedTime;
+                const message = `<div style="text-align: center; padding: 20px;">
+                    <h3>🔒 Stream Ocupado</h3>
+                    <p>El video stream está siendo utilizado por otro dispositivo.</p>
+                    <br>
+                    <div style="background: rgba(255,255,255,0.2); padding: 15px; border-radius: 8px; margin: 10px 0;">
+                        <strong>Tiempo transcurrido:</strong> ${elapsedTime} segundos<br>
+                        <strong>Tiempo restante:</strong> ${remainingTime > 0 ? remainingTime + ' segundos' : 'Pronto disponible'}
+                    </div>
+                    <br>
+                    <p><small>⏰ Se verificará automáticamente cada 5 segundos.</small></p>
+                    <button onclick="checkStreamStatus()" style="margin-top: 10px; padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">
+                        🔄 Verificar Ahora
+                    </button>
+                </div>`;
+                overlay.innerHTML = message;
+            }
+        }
+        
+        // Función para ocultar overlay de stream ocupado
+        function hideStreamBusyOverlay() {
+            const overlay = document.getElementById('streamBusyOverlay');
+            if (overlay) {
+                overlay.style.display = 'none';
+            }
         }
         
         // Función para detener el stream
@@ -653,26 +783,24 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
         statusUpdateInterval = setInterval(updateStatusFromServer, 2000);
         
         // Inicializar
-        updateStatus('Sistema listo para monitoreo', 'normal');
+        updateStatus('Sistema listo. Presiona "📹 Iniciar Stream" para comenzar la transmisión de video.', 'normal');
         
         // Verificar estado del servidor al cargar
         setTimeout(() => {
             checkServerStatus();
         }, 1000);
         
-        // Iniciar stream automáticamente después de verificar el servidor
-        setTimeout(() => {
-            if (window.streamPort) {
-                startStream();
-            } else {
-                console.log('Esperando detección de puerto de stream...');
-            }
-        }, 3000);
+        // NO iniciar stream automáticamente - esperar que el usuario presione el botón
+        console.log('Sistema listo. Presiona "📹 Iniciar Stream" para comenzar la transmisión.');
         
         // Manejar desconexión de página
         window.addEventListener('beforeunload', function() {
             if (statusUpdateInterval) {
                 clearInterval(statusUpdateInterval);
+            }
+            // Detener stream al cerrar la página
+            if (streamActive) {
+                stopStream();
             }
         });
     </script>
