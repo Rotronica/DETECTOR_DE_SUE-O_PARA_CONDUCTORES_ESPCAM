@@ -11,6 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+#include "config.h"
 #include "esp_http_server.h"
 #include "esp_timer.h"
 #include "esp_camera.h"
@@ -40,10 +41,25 @@
 extern bool sleepDetectionEnabled;
 extern bool alarmActive;
 
+// Declaraciones externas para el buzzer y LED
+extern void playAlarm();
+extern void stopAlarm();
+extern void turnOnAlertLED();
+extern void turnOffAlertLED();
+
 // Variable para controlar el acceso al stream
 static bool stream_busy = false;
 static unsigned long stream_start_time = 0;
 static const unsigned long STREAM_TIMEOUT = 300000; // 5 minutos de timeout
+
+// Definiciones de respaldo en caso de que config.h no se incluya correctamente
+#ifndef BUZZER_PIN
+#define BUZZER_PIN 2
+#endif
+
+#ifndef ALERT_LED_PIN
+#define ALERT_LED_PIN 4
+#endif
 
 typedef struct {
         size_t size; //number of values used for filtering
@@ -561,19 +577,24 @@ static esp_err_t stream_handler(httpd_req_t *req){
                                 bool eyes_closed = detect_eyes_closed(net_boxes);
                                 if(sleepDetectionEnabled && eyes_closed){
                                     // Activar alarma si los ojos están cerrados
-                                    extern void playAlarm();
-                                    extern bool alarmActive;
-                                    if (!alarmActive) {
-                                        playAlarm();
-                                        alarmActive = true;
-                                        Serial.println("¡ALERTA DE SUEÑO DETECTADA!");
-                                    }
+                                    Serial.println("=== ALARMA DE SUEÑO ACTIVADA ===");
+                                    Serial.println("1. Activando buzzer físico...");
+                                    digitalWrite(BUZZER_PIN, HIGH);
+                                    Serial.println("2. Encendiendo LED físico...");
+                                    turnOnAlertLED();
+                                    Serial.println("3. Alarma web activada");
+                                    alarmActive = true;
+                                    Serial.println("¡ALERTA DE SUEÑO DETECTADA - TODOS LOS ELEMENTOS!");
                                 } else if (sleepDetectionEnabled && !eyes_closed && alarmActive) {
                                     // Detener alarma si los ojos están abiertos
-                                    extern void stopAlarm();
-                                    stopAlarm();
+                                    Serial.println("=== ALARMA DE SUEÑO DETENIDA ===");
+                                    Serial.println("1. Apagando buzzer físico...");
+                                    digitalWrite(BUZZER_PIN, LOW);
+                                    Serial.println("2. Apagando LED físico...");
+                                    turnOffAlertLED();
+                                    Serial.println("3. Alarma web detenida");
                                     alarmActive = false;
-                                    Serial.println("Ojos abiertos - Alarma detenida");
+                                    Serial.println("Ojos abiertos - Alarma detenida - TODOS LOS ELEMENTOS");
                                 }
                                 
                                 draw_face_boxes(image_matrix, net_boxes, face_id);
@@ -747,9 +768,17 @@ static esp_err_t cmd_handler(httpd_req_t *req){
     }
     else if(!strcmp(variable, "test_alarm")) {
         // Función para probar la alarma
-        extern void playAlarm();
-        playAlarm();
-        Serial.println("Alarma de prueba activada");
+        Serial.println("=== PRUEBA DE ALARMA INICIADA ===");
+        Serial.println("1. Activando buzzer físico...");
+        digitalWrite(BUZZER_PIN, HIGH);
+        Serial.println("2. Encendiendo LED físico...");
+        turnOnAlertLED();
+        Serial.println("3. Alarma web activada");
+        Serial.println("Alarma de prueba activada - TODOS LOS ELEMENTOS");
+        
+        // NO usar delay() aquí porque bloquea el servidor web
+        // El LED y buzzer se apagarán automáticamente después de la secuencia
+        Serial.println("=== PRUEBA DE ALARMA COMPLETADA ===");
     }
     else {
         res = -1;

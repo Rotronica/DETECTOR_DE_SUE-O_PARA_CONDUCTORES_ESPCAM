@@ -289,6 +289,11 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
             <p>El sistema detecta automaticamente los ojos y muestra cuadrados verdes cuando estan abiertos y rojos cuando estan cerrados</p>
         </div>
         
+        <div class="eye-detection-info" style="background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%); color: white;">
+            <h4>🔴 LED de Alerta</h4>
+            <p>El LED de alerta se enciende automáticamente cuando se detectan ojos cerrados, proporcionando una señal visual adicional junto al buzzer y la alarma en el servidor</p>
+        </div>
+        
         <div class="controls">
             <label class="switch">
                 <input type="checkbox" id="sleepDetectionToggle">
@@ -328,9 +333,9 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
                 <li><strong>Inicia el Stream</strong> para ver la imagen de la camara en tiempo real</li>
                 <li><strong>Si el stream está ocupado:</strong> Se mostrará un mensaje indicando que otro usuario está viendo el video. El sistema verificará automáticamente cada 5 segundos.</li>
                 <li><strong>Observa los cuadrados alrededor de los ojos:</strong> Verdes = ojos abiertos, Rojos = ojos cerrados</li>
-                <li><strong>El sistema activara automaticamente</strong> una alarma visual y sonora cuando detecte ojos cerrados</li>
+                <li><strong>El sistema activara automaticamente</strong> una alarma visual (LED), sonora (buzzer) y en el servidor cuando detecte ojos cerrados</li>
                 <li><strong>Manten los ojos abiertos</strong> mientras conduces para evitar la activacion de la alarma</li>
-                <li><strong>Usa "Probar Alarma"</strong> para verificar que el sistema funciona correctamente</li>
+                <li><strong>Usa "Probar Alarma"</strong> para verificar que el sistema funciona correctamente (LED + Buzzer)</li>
                 <li><strong>Usa "Verificar Stream"</strong> para comprobar manualmente el estado del video stream</li>
             </ul>
         </div>

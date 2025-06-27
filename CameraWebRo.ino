@@ -30,6 +30,9 @@ void startCameraServer();
 void setupBuzzer();
 void playAlarm();
 void stopAlarm();
+void setupAlertLED();
+void turnOnAlertLED();
+void turnOffAlertLED();
 void scanWiFiNetworks();
 void setupWiFi();
 void checkWiFiConnection();
@@ -52,6 +55,9 @@ void setup() {
 
   // Configurar buzzer
   setupBuzzer();
+
+  // Configurar LED de alerta
+  setupAlertLED();
 
   // Escanear redes WiFi disponibles
   scanWiFiNetworks();
@@ -170,15 +176,28 @@ void loop() {
     }
   }
   
+  // Prueba simple de pines cada 30 segundos (solo para debug)
+  static unsigned long lastPinTest = 0;
+  if (millis() - lastPinTest > 30000) { // Cada 30 segundos
+    lastPinTest = millis();
+    Serial.println("=== PRUEBA DE PINES ===");
+    Serial.println("Encendiendo LED y Buzzer por 1 segundo...");
+    digitalWrite(ALERT_LED_PIN, HIGH);
+    digitalWrite(BUZZER_PIN, HIGH);
+    delay(1000);
+    digitalWrite(ALERT_LED_PIN, LOW);
+    digitalWrite(BUZZER_PIN, LOW);
+    Serial.println("Prueba de pines completada");
+  }
+  
   // Pequeña pausa para no saturar el CPU
   delay(100);
 }
 
 // Configurar el buzzer
 void setupBuzzer() {
-  ledcSetup(BUZZER_CHANNEL, BUZZER_FREQ, BUZZER_RESOLUTION);
-  ledcAttachPin(BUZZER_PIN, BUZZER_CHANNEL);
-  ledcWrite(BUZZER_CHANNEL, 0); // Inicialmente apagado
+  pinMode(BUZZER_PIN, OUTPUT);
+  digitalWrite(BUZZER_PIN, LOW); // Inicialmente apagado
   Serial.println("Buzzer configurado en pin " + String(BUZZER_PIN));
 }
 
@@ -186,30 +205,33 @@ void setupBuzzer() {
 void playAlarm() {
   Serial.println("Reproduciendo alarma de sueño...");
   
-  // Secuencia de tonos de alarma mejorada
+  // Encender LED de alerta
+  turnOnAlertLED();
+  
+  // Secuencia de alarma simple con digitalWrite
   for (int i = 0; i < ALARM_REPEAT_COUNT; i++) {
-    // Tono alto
-    ledcWriteTone(BUZZER_CHANNEL, ALARM_FREQ_HIGH);
+    // Tono alto (HIGH)
+    digitalWrite(BUZZER_PIN, HIGH);
     delay(ALARM_TONE_DURATION);
     
-    // Tono bajo
-    ledcWriteTone(BUZZER_CHANNEL, ALARM_FREQ_LOW);
+    // Tono bajo (LOW)
+    digitalWrite(BUZZER_PIN, LOW);
     delay(ALARM_TONE_DURATION);
     
     // Pausa entre repeticiones
     if (i < ALARM_REPEAT_COUNT - 1) {
-      ledcWrite(BUZZER_CHANNEL, 0);
       delay(100);
     }
   }
   
-  ledcWrite(BUZZER_CHANNEL, 0);
+  digitalWrite(BUZZER_PIN, LOW);
   Serial.println("Alarma completada");
 }
 
 // Detener alarma
 void stopAlarm() {
-  ledcWrite(BUZZER_CHANNEL, 0);
+  digitalWrite(BUZZER_PIN, LOW);
+  turnOffAlertLED(); // Apagar LED de alerta
   Serial.println("Alarma detenida");
 }
 
@@ -508,4 +530,46 @@ void restartServerIfNeeded() {
   // Esto puede incluir reiniciar el ESP32 o reiniciar el servidor
   Serial.println("Reiniciando el servidor...");
   ESP.restart();
+}
+
+// ============================================================================
+// FUNCIONES DEL LED DE ALERTA
+// ============================================================================
+
+// Configurar el LED de alerta
+void setupAlertLED() {
+  pinMode(ALERT_LED_PIN, OUTPUT);
+  digitalWrite(ALERT_LED_PIN, LOW); // Inicialmente apagado
+  Serial.println("LED de alerta configurado en pin " + String(ALERT_LED_PIN));
+}
+
+// Encender el LED de alerta
+void turnOnAlertLED() {
+  digitalWrite(ALERT_LED_PIN, HIGH);
+  Serial.println("🔴 LED de alerta ENCENDIDO");
+}
+
+// Apagar el LED de alerta
+void turnOffAlertLED() {
+  digitalWrite(ALERT_LED_PIN, LOW);
+  Serial.println("⚫ LED de alerta APAGADO");
+}
+
+// ============================================================================
+// FUNCIÓN DE CONFIGURACIÓN
+// ============================================================================
+
+// Función para imprimir la configuración del sistema
+void printConfig() {
+  if (IS_DEBUG_ENABLED()) {
+    Serial.println("=== CONFIGURACIÓN DEL DETECTOR DE SUEÑO ===");
+    Serial.printf("WiFi SSID: %s\n", WIFI_SSID);
+    Serial.printf("Buzzer Pin: %d (Digital)\n", BUZZER_PIN);
+    Serial.printf("LED de Alerta Pin: %d (Digital)\n", ALERT_LED_PIN);
+    Serial.printf("Umbral de ojos cerrados: %lu ms\n", EYES_CLOSED_THRESHOLD);
+    Serial.printf("Duración de alarma: %lu ms\n", ALARM_DURATION);
+    Serial.printf("Detección de rostros: %s\n", IS_FACE_DETECTION_ENABLED() ? "Habilitada" : "Deshabilitada");
+    Serial.printf("Modo debug: %s\n", IS_DEBUG_ENABLED() ? "Habilitado" : "Deshabilitado");
+    Serial.println("=============================================");
+  }
 }

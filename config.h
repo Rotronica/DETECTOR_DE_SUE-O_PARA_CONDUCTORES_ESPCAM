@@ -11,13 +11,13 @@
 // CONFIGURACIÓN DEL BUZZER
 // ============================================================================
 #define BUZZER_PIN 2              // Pin GPIO para el buzzer
-#define BUZZER_CHANNEL 0          // Canal LEDC para el buzzer
-#define BUZZER_FREQ 2000          // Frecuencia base del buzzer
-#define BUZZER_RESOLUTION 8       // Resolución PWM
-#define ALARM_FREQ_HIGH 800       // Frecuencia alta del tono de alarma
-#define ALARM_FREQ_LOW 600        // Frecuencia baja del tono de alarma
 #define ALARM_TONE_DURATION 200   // Duración de cada tono en ms
 #define ALARM_REPEAT_COUNT 3      // Número de repeticiones del patrón
+
+// ============================================================================
+// CONFIGURACIÓN DEL LED DE ALERTA
+// ============================================================================
+#define ALERT_LED_PIN 4           // Pin GPIO para el LED de alerta (GPIO4)
 
 // ============================================================================
 // CONFIGURACIÓN DE DETECCIÓN DE SUEÑO
@@ -110,21 +110,5 @@
 #define IS_DEBUG_ENABLED() (DEBUG_ENABLED)
 #define IS_FACE_DETECTION_ENABLED() (FACE_DETECTION_ENABLED)
 #define IS_POWER_SAVE_ENABLED() (POWER_SAVE_MODE)
-
-// ============================================================================
-// FUNCIONES DE CONFIGURACIÓN
-// ============================================================================
-inline void printConfig() {
-    if (IS_DEBUG_ENABLED()) {
-        Serial.println("=== CONFIGURACIÓN DEL DETECTOR DE SUEÑO ===");
-        Serial.printf("WiFi SSID: %s\n", WIFI_SSID);
-        Serial.printf("Buzzer Pin: %d\n", BUZZER_PIN);
-        Serial.printf("Umbral de ojos cerrados: %lu ms\n", EYES_CLOSED_THRESHOLD);
-        Serial.printf("Duración de alarma: %lu ms\n", ALARM_DURATION);
-        Serial.printf("Detección de rostros: %s\n", IS_FACE_DETECTION_ENABLED() ? "Habilitada" : "Deshabilitada");
-        Serial.printf("Modo debug: %s\n", IS_DEBUG_ENABLED() ? "Habilitado" : "Deshabilitado");
-        Serial.println("=============================================");
-    }
-}
 
 #endif // CONFIG_H 
