@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test ESP32-CAM Server</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        .success { background-color: #d4edda; color: #155724; }
+        .error { background-color: #f8d7da; color: #721c24; }
+        .info { background-color: #d1ecf1; color: #0c5460; }
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover { background-color: #0056b3; }
+        button:disabled { background-color: #6c757d; cursor: not-allowed; }
+        .log {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+            max-height: 200px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧪 Test ESP32-CAM Server</h1>
+        
+        <div id="status" class="status info">
+            Inicializando pruebas...
+        </div>
+        
+        <h3>Configuración</h3>
+        <p>
+            <label>IP del ESP32:</label>
+            <input type="text" id="esp32ip" placeholder="192.168.1.100" style="width: 150px; padding: 5px;">
+            <button onclick="setIP()">Establecer IP</button>
+        </p>
+        
+        <h3>Pruebas de Conectividad</h3>
+        <button onclick="testPing()">Ping Test</button>
+        <button onclick="testStatus()">Status Test</button>
+        <button onclick="testMainPage()">Main Page Test</button>
+        <button onclick="testStream()">Stream Test</button>
+        <button onclick="runAllTests()">Ejecutar Todas las Pruebas</button>
+        
+        <h3>Log de Pruebas</h3>
+        <div id="log" class="log"></div>
+        
+        <h3>Información del Sistema</h3>
+        <div id="systemInfo"></div>
+    </div>
+
+    <script>
+        let esp32IP = localStorage.getItem('esp32ip') || '';
+        document.getElementById('esp32ip').value = esp32IP;
+        
+        function setIP() {
+            esp32IP = document.getElementById('esp32ip').value.trim();
+            if (esp32IP) {
+                localStorage.setItem('esp32ip', esp32IP);
+                log('IP establecida: ' + esp32IP);
+                updateStatus('IP configurada: ' + esp32IP, 'info');
+            } else {
+                updateStatus('Por favor ingresa una IP válida', 'error');
+            }
+        }
+        
+        function updateStatus(message, type) {
+            const status = document.getElementById('status');
+            status.textContent = message;
+            status.className = 'status ' + type;
+        }
+        
+        function log(message) {
+            const logDiv = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            logDiv.innerHTML += `[${timestamp}] ${message}\n`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+        
+        async function testPing() {
+            if (!esp32IP) {
+                updateStatus('Configura la IP del ESP32 primero', 'error');
+                return;
+            }
+            
+            log('Iniciando ping test...');
+            updateStatus('Probando conectividad...', 'info');
+            
+            try {
+                const start = Date.now();
+                const response = await fetch(`http://${esp32IP}/status`, {
+                    method: 'GET',
+                    mode: 'no-cors'
+                });
+                const end = Date.now();
+                const latency = end - start;
+                
+                log(`Ping exitoso - Latencia: ${latency}ms`);
+                updateStatus(`Conectividad OK - Latencia: ${latency}ms`, 'success');
+            } catch (error) {
+                log(`Error de ping: ${error.message}`);
+                updateStatus('Error de conectividad', 'error');
+            }
+        }
+        
+        async function testStatus() {
+            if (!esp32IP) {
+                updateStatus('Configura la IP del ESP32 primero', 'error');
+                return;
+            }
+            
+            log('Probando endpoint /status...');
+            
+            try {
+                const response = await fetch(`http://${esp32IP}/status`);
+                if (response.ok) {
+                    const data = await response.text();
+                    log(`Status OK - Respuesta: ${data.substring(0, 100)}...`);
+                    updateStatus('Endpoint /status funcionando', 'success');
+                } else {
+                    log(`Status Error - HTTP ${response.status}`);
+                    updateStatus(`Error HTTP ${response.status}`, 'error');
+                }
+            } catch (error) {
+                log(`Error de status: ${error.message}`);
+                updateStatus('Error conectando a /status', 'error');
+            }
+        }
+        
+        async function testMainPage() {
+            if (!esp32IP) {
+                updateStatus('Configura la IP del ESP32 primero', 'error');
+                return;
+            }
+            
+            log('Probando página principal...');
+            
+            try {
+                const response = await fetch(`http://${esp32IP}/`);
+                if (response.ok) {
+                    const data = await response.text();
+                    log(`Main page OK - Tamaño: ${data.length} bytes`);
+                    updateStatus('Página principal funcionando', 'success');
+                } else {
+                    log(`Main page Error - HTTP ${response.status}`);
+                    updateStatus(`Error HTTP ${response.status}`, 'error');
+                }
+            } catch (error) {
+                log(`Error de main page: ${error.message}`);
+                updateStatus('Error conectando a página principal', 'error');
+            }
+        }
+        
+        async function testStream() {
+            if (!esp32IP) {
+                updateStatus('Configura la IP del ESP32 primero', 'error');
+                return;
+            }
+            
+            log('Probando stream...');
+            
+            try {
+                const response = await fetch(`http://${esp32IP}/stream`);
+                if (response.ok) {
+                    log(`Stream OK - Content-Type: ${response.headers.get('content-type')}`);
+                    updateStatus('Stream funcionando', 'success');
+                } else {
+                    log(`Stream Error - HTTP ${response.status}`);
+                    updateStatus(`Error HTTP ${response.status}`, 'error');
+                }
+            } catch (error) {
+                log(`Error de stream: ${error.message}`);
+                updateStatus('Error conectando al stream', 'error');
+            }
+        }
+        
+        async function runAllTests() {
+            log('=== EJECUTANDO TODAS LAS PRUEBAS ===');
+            await testPing();
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            await testStatus();
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            await testMainPage();
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            await testStream();
+            log('=== PRUEBAS COMPLETADAS ===');
+        }
+        
+        // Mostrar información del sistema
+        function showSystemInfo() {
+            const info = document.getElementById('systemInfo');
+            info.innerHTML = `
+                <p><strong>Navegador:</strong> ${navigator.userAgent}</p>
+                <p><strong>Plataforma:</strong> ${navigator.platform}</p>
+                <p><strong>Idioma:</strong> ${navigator.language}</p>
+                <p><strong>Online:</strong> ${navigator.onLine ? 'Sí' : 'No'}</p>
+                <p><strong>URL actual:</strong> ${window.location.href}</p>
+            `;
+        }
+        
+        // Inicializar
+        showSystemInfo();
+        if (esp32IP) {
+            updateStatus('IP configurada: ' + esp32IP, 'info');
+        } else {
+            updateStatus('Configura la IP del ESP32 para comenzar', 'info');
+        }
+    </script>
+</body>
+</html> 

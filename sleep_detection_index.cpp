@@ -1,0 +1,681 @@
+#include "sleep_detection_index.h"
+
+const char sleep_detection_html[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+    <title>ESP32-CAM Detector de Sueno</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container { 
+            max-width: 1000px; 
+            margin: 0 auto; 
+            background: rgba(255, 255, 255, 0.95);
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            backdrop-filter: blur(10px);
+        }
+        
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        .header h1 {
+            color: #2c3e50;
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .header p {
+            color: #7f8c8d;
+            font-size: 1.1em;
+        }
+        
+        .status-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 15px;
+            margin: 20px 0;
+            text-align: center;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+            transition: all 0.3s ease;
+        }
+        
+        .status-card.alert {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
+            animation: pulse 1s infinite;
+        }
+        
+        .status-card.warning {
+            background: linear-gradient(135deg, #feca57 0%, #ff9ff3 100%);
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.02); }
+            100% { transform: scale(1); }
+        }
+        
+        .controls {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 20px;
+            margin: 30px 0;
+            flex-wrap: wrap;
+        }
+        
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 80px;
+            height: 40px;
+        }
+        
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 40px;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);
+        }
+        
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 32px;
+            width: 32px;
+            left: 4px;
+            bottom: 4px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+        
+        input:checked + .slider {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        
+        input:checked + .slider:before {
+            transform: translateX(40px);
+        }
+        
+        .switch-label {
+            margin-left: 15px;
+            font-weight: bold;
+            font-size: 1.1em;
+            color: #2c3e50;
+        }
+        
+        .button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            color: white;
+            padding: 15px 30px;
+            text-align: center;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 16px;
+            margin: 10px;
+            cursor: pointer;
+            border-radius: 25px;
+            transition: all 0.3s ease;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+            font-weight: bold;
+        }
+        
+        .button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.3);
+        }
+        
+        .button.danger {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
+        }
+        
+        .button.warning {
+            background: linear-gradient(135deg, #feca57 0%, #ff9ff3 100%);
+            color: #2c3e50;
+        }
+        
+        .video-container {
+            position: relative;
+            margin: 30px 0;
+            text-align: center;
+        }
+        
+        .video-container img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            border: 3px solid #fff;
+        }
+        
+        .alert-overlay {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 0, 0, 0.9);
+            color: white;
+            padding: 30px;
+            border-radius: 20px;
+            font-size: 28px;
+            font-weight: bold;
+            display: none;
+            z-index: 1000;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(255,0,0,0.3);
+            animation: shake 0.5s infinite;
+        }
+        
+        @keyframes shake {
+            0%, 100% { transform: translate(-50%, -50%) rotate(0deg); }
+            25% { transform: translate(-50%, -50%) rotate(-2deg); }
+            75% { transform: translate(-50%, -50%) rotate(2deg); }
+        }
+        
+        .instructions {
+            background: #f8f9fa;
+            padding: 25px;
+            border-radius: 15px;
+            margin-top: 30px;
+            border-left: 5px solid #667eea;
+        }
+        
+        .instructions h3 {
+            color: #2c3e50;
+            margin-bottom: 15px;
+            font-size: 1.3em;
+        }
+        
+        .instructions ul {
+            text-align: left;
+            color: #555;
+            line-height: 1.6;
+        }
+        
+        .instructions li {
+            margin-bottom: 8px;
+            padding-left: 10px;
+        }
+        
+        .eye-detection-info {
+            background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
+            padding: 20px;
+            border-radius: 15px;
+            margin: 20px 0;
+            text-align: center;
+            color: #2c3e50;
+        }
+        
+        .eye-detection-info h4 {
+            margin-bottom: 10px;
+            font-size: 1.2em;
+        }
+        
+        .connection-status {
+            background: #e8f5e8;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 15px 0;
+            text-align: center;
+            color: #2e7d32;
+            border: 2px solid #4caf50;
+        }
+        
+        @media (max-width: 768px) {
+            .container {
+                padding: 20px;
+                margin: 10px;
+            }
+            
+            .header h1 {
+                font-size: 2em;
+            }
+            
+            .controls {
+                flex-direction: column;
+                gap: 15px;
+            }
+            
+            .button {
+                width: 100%;
+                max-width: 300px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🚗 Detector de Sueno Inteligente</h1>
+            <p>Sistema avanzado de deteccion de fatiga para conductores</p>
+        </div>
+        
+        <div class="eye-detection-info">
+            <h4>👁️ Deteccion de Ojos</h4>
+            <p>El sistema detecta automaticamente los ojos y muestra cuadrados verdes cuando estan abiertos y rojos cuando estan cerrados</p>
+        </div>
+        
+        <div class="controls">
+            <label class="switch">
+                <input type="checkbox" id="sleepDetectionToggle">
+                <span class="slider"></span>
+            </label>
+            <span class="switch-label">Deteccion de Sueno</span>
+        </div>
+        
+        <div id="status" class="status-card">
+            <h3>Estado del Sistema</h3>
+            <p id="statusText">Sistema listo para monitoreo</p>
+        </div>
+        
+        <div class="video-container">
+            <img src="" id="stream" alt="Stream de camara">
+            <div id="alertOverlay" class="alert-overlay">
+                ⚠️ ¡ALERTA DE SUENO! ⚠️<br>
+                <small>¡Manten los ojos abiertos!</small>
+            </div>
+        </div>
+        
+        <div class="controls">
+            <button class="button" onclick="startStream()">📹 Iniciar Stream</button>
+            <button class="button danger" onclick="stopStream()">⏹️ Detener Stream</button>
+            <button class="button warning" onclick="testAlarm()">🔊 Probar Alarma</button>
+            <button class="button" onclick="checkServerStatus()" style="background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);">🔍 Probar Servidores</button>
+            <button class="button" onclick="debugServers()" style="background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);">🐛 Debug Detallado</button>
+        </div>
+        
+        <div class="instructions">
+            <h3>📋 Instrucciones de Uso:</h3>
+            <ul>
+                <li><strong>Activa la "Deteccion de Sueno"</strong> para comenzar el monitoreo automatico</li>
+                <li><strong>Inicia el Stream</strong> para ver la imagen de la camara en tiempo real</li>
+                <li><strong>Observa los cuadrados alrededor de los ojos:</strong> Verdes = ojos abiertos, Rojos = ojos cerrados</li>
+                <li><strong>El sistema activara automaticamente</strong> una alarma visual y sonora cuando detecte ojos cerrados</li>
+                <li><strong>Manten los ojos abiertos</strong> mientras conduces para evitar la activacion de la alarma</li>
+                <li><strong>Usa "Probar Alarma"</strong> para verificar que el sistema funciona correctamente</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        let sleepDetectionEnabled = false;
+        let streamActive = false;
+        let alarmActive = false;
+        let statusUpdateInterval;
+        
+        // Elementos del DOM
+        const streamImg = document.getElementById('stream');
+        const statusDiv = document.getElementById('status');
+        const statusText = document.getElementById('statusText');
+        const alertOverlay = document.getElementById('alertOverlay');
+        const sleepDetectionToggle = document.getElementById('sleepDetectionToggle');
+        
+        // Función para actualizar el estado
+        function updateStatus(message, type) {
+            statusText.textContent = message;
+            statusDiv.className = 'status-card ' + type;
+        }
+        
+        // Función para activar/desactivar la alarma
+        function toggleAlarm(active) {
+            alarmActive = active;
+            if (active) {
+                alertOverlay.style.display = 'block';
+                updateStatus('¡ALERTA DE SUENO DETECTADA!', 'alert');
+                playAlarmSound();
+            } else {
+                alertOverlay.style.display = 'none';
+                updateStatus('Sistema monitoreando activamente', 'normal');
+            }
+        }
+        
+        // Función para reproducir sonido de alarma mejorado
+        function playAlarmSound() {
+            try {
+                const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+                
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                
+                // Secuencia de tonos más compleja
+                oscillator.frequency.setValueAtTime(800, audioContext.currentTime);
+                oscillator.frequency.setValueAtTime(600, audioContext.currentTime + 0.1);
+                oscillator.frequency.setValueAtTime(800, audioContext.currentTime + 0.2);
+                oscillator.frequency.setValueAtTime(400, audioContext.currentTime + 0.3);
+                oscillator.frequency.setValueAtTime(800, audioContext.currentTime + 0.4);
+                
+                gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.6);
+                
+                oscillator.start(audioContext.currentTime);
+                oscillator.stop(audioContext.currentTime + 0.6);
+            } catch (e) {
+                console.log('Audio no disponible:', e);
+            }
+        }
+        
+        // Función para verificar el estado del servidor
+        function checkServerStatus() {
+            fetch('/status')
+                .then(response => {
+                    if (response.ok) {
+                        console.log('Servidor web respondiendo correctamente');
+                        return response.json();
+                    } else {
+                        throw new Error('Servidor web no responde');
+                    }
+                })
+                .then(data => {
+                    console.log('Estado del servidor web:', data);
+                    updateStatus('Servidor web funcionando correctamente', 'normal');
+                    // Detectar puerto de stream
+                    detectStreamPort();
+                })
+                .catch(error => {
+                    console.error('Error al verificar servidor web:', error);
+                    updateStatus('Error: Servidor web no disponible', 'alert');
+                });
+        }
+        
+        // Función para debug detallado de servidores
+        function debugServers() {
+            console.log('=== DEBUG DE SERVIDORES ===');
+            console.log('URL actual:', window.location.href);
+            console.log('Hostname:', window.location.hostname);
+            console.log('Puerto actual:', window.location.port || 80);
+            
+            // Probar servidor web
+            fetch('/status')
+                .then(response => {
+                    console.log('Servidor web (puerto ' + (window.location.port || 80) + '):', response.ok ? 'OK' : 'ERROR');
+                    return response.json();
+                })
+                .then(data => {
+                    console.log('Datos del servidor web:', data);
+                })
+                .catch(error => {
+                    console.error('Error servidor web:', error);
+                });
+            
+            // Probar stream en el mismo puerto
+            const streamUrl = window.location.protocol + '//' + window.location.hostname + (window.location.port ? ':' + window.location.port : '') + '/stream';
+            console.log('Probando stream en:', streamUrl);
+            
+            const testImg = new Image();
+            testImg.onload = function() {
+                console.log('✅ Stream funciona correctamente');
+            };
+            testImg.onerror = function() {
+                console.log('❌ Stream falla');
+            };
+            testImg.src = streamUrl + '?t=' + new Date().getTime();
+        }
+        
+        // Función para detectar el puerto correcto del stream
+        function detectStreamPort() {
+            // Ahora el stream está en el mismo puerto que la página web
+            window.streamPort = window.location.port || 80;
+            console.log('Stream en el mismo puerto:', window.streamPort);
+            updateStatus('Stream disponible en puerto: ' + window.streamPort, 'normal');
+        }
+        
+        // Función para verificar específicamente el servidor de stream
+        function checkStreamServer() {
+            const streamUrl = window.location.protocol + '//' + window.location.hostname + (window.location.port ? ':' + window.location.port : '') + '/stream';
+            console.log('Verificando servidor de stream en:', streamUrl);
+            
+            // Crear una imagen temporal para probar la conexión
+            const testImg = new Image();
+            testImg.onload = function() {
+                console.log('Servidor de stream funcionando correctamente');
+                updateStatus('Servidor de stream disponible', 'normal');
+            };
+            testImg.onerror = function() {
+                console.error('Servidor de stream no disponible');
+                updateStatus('Error: Servidor de stream no disponible', 'alert');
+            };
+            testImg.src = streamUrl + '?t=' + new Date().getTime();
+        }
+        
+        // Función para iniciar el stream
+        function startStream() {
+            if (!streamActive) {
+                console.log('Verificando estado del servidor antes de conectar al stream...');
+                updateStatus('Verificando servidor...', 'warning');
+                
+                // Si no se ha detectado el puerto, detectarlo primero
+                if (!window.streamPort) {
+                    console.log('Puerto de stream no detectado, detectando...');
+                    detectStreamPort();
+                    setTimeout(() => {
+                        if (window.streamPort) {
+                            initiateStream();
+                        } else {
+                            updateStatus('Error: No se pudo detectar puerto de stream', 'alert');
+                        }
+                    }, 2000);
+                    return;
+                }
+                
+                // Primero verificar que el servidor esté funcionando
+                fetch('/status')
+                    .then(response => {
+                        if (response.ok) {
+                            console.log('Servidor OK, iniciando stream...');
+                            return initiateStream();
+                        } else {
+                            throw new Error('Servidor no responde');
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Error al verificar servidor:', error);
+                        updateStatus('Error: Servidor no disponible. Verifica la conexión WiFi.', 'alert');
+                    });
+            }
+        }
+        
+        // Función auxiliar para iniciar el stream
+        function initiateStream() {
+            const streamUrl = window.location.protocol + '//' + window.location.hostname + (window.location.port ? ':' + window.location.port : '') + '/stream';
+            console.log('Intentando conectar al stream en:', streamUrl);
+            updateStatus('Conectando al stream...', 'warning');
+            
+            // Configurar el manejo de eventos antes de cambiar src
+            streamImg.onload = function() {
+                console.log('Stream cargado correctamente');
+                updateStatus('Stream de camara iniciado', 'normal');
+                streamActive = true;
+            };
+            
+            streamImg.onerror = function() {
+                console.error('Error en el stream de cámara');
+                updateStatus('Error: No se pudo conectar al stream. Verifica que el ESP32 esté funcionando.', 'alert');
+                streamActive = false;
+                
+                // Intentar reconectar después de 3 segundos
+                setTimeout(() => {
+                    if (!streamActive) {
+                        console.log('Reintentando conexión al stream...');
+                        updateStatus('Reintentando conexión...', 'warning');
+                        streamImg.src = streamUrl + '?t=' + new Date().getTime();
+                    }
+                }, 3000);
+            };
+            
+            // Agregar timestamp para evitar cache
+            streamImg.src = streamUrl + '?t=' + new Date().getTime();
+        }
+        
+        // Función para detener el stream
+        function stopStream() {
+            if (streamActive) {
+                streamImg.src = '';
+                streamActive = false;
+                updateStatus('Stream de camara detenido', 'warning');
+            }
+        }
+        
+        // Función para probar la alarma
+        function testAlarm() {
+            toggleAlarm(true);
+            setTimeout(() => {
+                toggleAlarm(false);
+            }, 3000);
+        }
+        
+        // Event listener para el toggle de detección de sueño
+        sleepDetectionToggle.addEventListener('change', function() {
+            sleepDetectionEnabled = this.checked;
+            if (sleepDetectionEnabled) {
+                updateStatus('Deteccion de sueno activada - Monitoreando...', 'normal');
+                startSleepDetection();
+            } else {
+                updateStatus('Deteccion de sueno desactivada', 'warning');
+                stopSleepDetection();
+            }
+        });
+        
+        // Función para iniciar la detección de sueño
+        function startSleepDetection() {
+            if (sleepDetectionEnabled) {
+                // Simular detección de sueño (en un sistema real, esto vendría del ESP32)
+                setTimeout(() => {
+                    if (sleepDetectionEnabled) {
+                        toggleAlarm(true);
+                        setTimeout(() => {
+                            if (sleepDetectionEnabled) {
+                                toggleAlarm(false);
+                            }
+                        }, 2000);
+                    }
+                }, 5000);
+            }
+        }
+        
+        // Función para detener la detección de sueño
+        function stopSleepDetection() {
+            toggleAlarm(false);
+        }
+        
+        // Función para actualizar el estado desde el servidor
+        function updateStatusFromServer() {
+            fetch('/status')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.sleep_detection) {
+                        sleepDetectionToggle.checked = true;
+                        sleepDetectionEnabled = true;
+                        updateStatus('Deteccion de sueno activada - Monitoreando...', 'normal');
+                    } else {
+                        sleepDetectionToggle.checked = false;
+                        sleepDetectionEnabled = false;
+                        updateStatus('Deteccion de sueno desactivada', 'warning');
+                    }
+                    
+                    if (data.alarm_active) {
+                        toggleAlarm(true);
+                    } else {
+                        toggleAlarm(false);
+                    }
+                })
+                .catch(error => {
+                    console.log('Error al obtener estado:', error);
+                });
+        }
+        
+        // Función para enviar comando al servidor
+        function sendCommand(variable, value) {
+            const url = `/control?var=${variable}&val=${value}`;
+            fetch(url)
+                .then(response => {
+                    if (response.ok) {
+                        console.log(`Comando enviado: ${variable}=${value}`);
+                    } else {
+                        console.error('Error al enviar comando');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error de red:', error);
+                });
+        }
+        
+        // Event listener mejorado para el toggle
+        sleepDetectionToggle.addEventListener('change', function() {
+            const isEnabled = this.checked;
+            sendCommand('sleep_detection', isEnabled ? 1 : 0);
+            
+            if (isEnabled) {
+                updateStatus('Deteccion de sueno activada - Monitoreando...', 'normal');
+                startSleepDetection();
+            } else {
+                updateStatus('Deteccion de sueno desactivada', 'warning');
+                stopSleepDetection();
+            }
+        });
+        
+        // Actualizar estado cada 2 segundos
+        statusUpdateInterval = setInterval(updateStatusFromServer, 2000);
+        
+        // Inicializar
+        updateStatus('Sistema listo para monitoreo', 'normal');
+        
+        // Verificar estado del servidor al cargar
+        setTimeout(() => {
+            checkServerStatus();
+        }, 1000);
+        
+        // Iniciar stream automáticamente después de verificar el servidor
+        setTimeout(() => {
+            if (window.streamPort) {
+                startStream();
+            } else {
+                console.log('Esperando detección de puerto de stream...');
+            }
+        }, 3000);
+        
+        // Manejar desconexión de página
+        window.addEventListener('beforeunload', function() {
+            if (statusUpdateInterval) {
+                clearInterval(statusUpdateInterval);
+            }
+        });
+    </script>
+</body>
+</html>
+)rawliteral"; 
