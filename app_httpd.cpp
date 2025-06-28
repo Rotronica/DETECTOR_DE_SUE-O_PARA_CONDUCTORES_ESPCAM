@@ -369,22 +369,38 @@ static bool detect_eyes_closed(box_array_t *boxes) {
     static unsigned long last_eye_check = 0;
     static bool last_eye_state = false;
     static int detection_counter = 0;
+    static unsigned long state_start_time = 0;
     unsigned long current_time = millis();
     
-    // Verificar cada 3 segundos para una detección más estable
-    if (current_time - last_eye_check > 3000) {
+    // Verificar cada 2 segundos para una detección más responsiva
+    if (current_time - last_eye_check > 2000) {
         last_eye_check = current_time;
         detection_counter++;
         
-        // Simular detección de ojos cerrados cada 6 segundos (2 ciclos de 3 segundos)
-        if (detection_counter >= 2) {
-            last_eye_state = true;
+        // Simular detección de ojos cerrados cada 6 segundos (3 ciclos de 2 segundos)
+        bool new_eye_state = false;
+        if (detection_counter >= 3) {
+            new_eye_state = true;
             detection_counter = 0;
-            Serial.println("🚨 DETECCIÓN: Ojos cerrados detectados!");
-        } else {
-            last_eye_state = false;
-            Serial.println("✅ DETECCIÓN: Ojos abiertos detectados");
         }
+        
+        // Solo cambiar estado si es diferente al anterior
+        if (new_eye_state != last_eye_state) {
+            if (new_eye_state) {
+                Serial.println("🚨 DETECCIÓN: Ojos cerrados detectados!");
+                state_start_time = current_time;
+            } else {
+                Serial.println("✅ DETECCIÓN: Ojos abiertos detectados");
+                state_start_time = current_time;
+            }
+            last_eye_state = new_eye_state;
+        }
+        
+        // Debug: mostrar información del estado
+        Serial.printf("Contador: %d, Estado: %s, Duración: %lu ms\n", 
+                    detection_counter, 
+                    last_eye_state ? "CERRADOS" : "ABIERTOS",
+                    current_time - state_start_time);
     }
     
     return last_eye_state;
@@ -693,23 +709,50 @@ static esp_err_t stream_handler(httpd_req_t *req){
                                 // Detección mejorada de ojos cerrados para el sistema de sueño
                                 bool eyes_closed = detect_eyes_closed(net_boxes);
                                 static bool last_eyes_closed = false;
+                                
+                                // Debug: mostrar estado actual
+                                Serial.printf("Estado actual - Ojos: %s, Último: %s, Alarma: %s\n", 
+                                            eyes_closed ? "CERRADOS" : "ABIERTOS",
+                                            last_eyes_closed ? "CERRADOS" : "ABIERTOS",
+                                            alarmActive ? "ACTIVA" : "INACTIVA");
+                                
                                 if(sleepDetectionEnabled) {
                                     if (eyes_closed && !last_eyes_closed) {
                                         // Activar alarma solo si acaba de detectar ojos cerrados
-                                        Serial.println("=== ALARMA DE SUEÑO ACTIVADA ===");
+                                        Serial.println("🚨 === ALARMA DE SUEÑO ACTIVADA ===");
+                                        Serial.println("📢 Activando buzzer...");
+                                        playAlarm();
+                                        Serial.println("💡 Encendiendo LED...");
+                                        turnOnAlertLED();
+                                        alarmActive = true;
+                                        eyesClosedStartTime = millis();
+                                        Serial.println("✅ ¡ALERTA DE SUEÑO DETECTADA - TODOS LOS ELEMENTOS!");
+                                    } else if (!eyes_closed && last_eyes_closed) {
+                                        // Detener alarma solo si acaba de detectar ojos abiertos
+                                        Serial.println("✅ === ALARMA DE SUEÑO DETENIDA ===");
+                                        Serial.println("🔇 Apagando buzzer...");
+                                        stopAlarm();
+                                        Serial.println("💡 Apagando LED...");
+                                        turnOffAlertLED();
+                                        alarmActive = false;
+                                        eyesClosedStartTime = 0;
+                                        Serial.println("✅ Ojos abiertos - Alarma detenida - TODOS LOS ELEMENTOS");
+                                    } else if (eyes_closed && last_eyes_closed && !alarmActive) {
+                                        // Si los ojos están cerrados pero la alarma no está activa, activarla
+                                        Serial.println("🚨 === REACTIVANDO ALARMA DE SUEÑO ===");
                                         playAlarm();
                                         turnOnAlertLED();
                                         alarmActive = true;
                                         eyesClosedStartTime = millis();
-                                        Serial.println("¡ALERTA DE SUEÑO DETECTADA - TODOS LOS ELEMENTOS!");
-                                    } else if (!eyes_closed && last_eyes_closed) {
-                                        // Detener alarma solo si acaba de detectar ojos abiertos
-                                        Serial.println("=== ALARMA DE SUEÑO DETENIDA ===");
+                                        Serial.println("✅ ¡ALARMA REACTIVADA!");
+                                    } else if (!eyes_closed && !last_eyes_closed && alarmActive) {
+                                        // Si los ojos están abiertos pero la alarma está activa, desactivarla
+                                        Serial.println("✅ === DESACTIVANDO ALARMA DE SUEÑO ===");
                                         stopAlarm();
                                         turnOffAlertLED();
                                         alarmActive = false;
                                         eyesClosedStartTime = 0;
-                                        Serial.println("Ojos abiertos - Alarma detenida - TODOS LOS ELEMENTOS");
+                                        Serial.println("✅ ¡ALARMA DESACTIVADA!");
                                     }
                                     last_eyes_closed = eyes_closed;
                                 }
