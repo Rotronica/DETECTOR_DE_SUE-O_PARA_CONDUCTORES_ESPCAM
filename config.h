@@ -4,8 +4,8 @@
 // ============================================================================
 // CONFIGURACIÓN WIFI
 // ============================================================================
-#define WIFI_SSID "SUPERSONIC"
-#define WIFI_PASSWORD "Long5756HNR"
+#define WIFI_SSID "WIFI_RODRI"
+#define WIFI_PASSWORD "123456789"
 
 // ============================================================================
 // CONFIGURACIÓN DEL BUZZER
@@ -17,7 +17,7 @@
 // ============================================================================
 // CONFIGURACIÓN DEL LED DE ALERTA
 // ============================================================================
-#define ALERT_LED_PIN 4           // Pin GPIO para el LED de alerta (GPIO4)
+#define ALERT_LED_PIN 13           // Pin GPIO para el LED de alerta (GPIO13)
 
 // ============================================================================
 // CONFIGURACIÓN DE DETECCIÓN DE SUEÑO
