@@ -26,9 +26,16 @@ bool alarmActive = false;
 unsigned long lastBlinkTime = 0;
 unsigned long eyesClosedStartTime = 0;
 
+// Variables para control de alarma sin bloqueo
+static bool alarmPlaying = false;
+static unsigned long alarmStartTime = 0;
+static int alarmStep = 0;
+static bool alarmToneState = false;
+
 void startCameraServer();
 void setupBuzzer();
 void playAlarm();
+void updateAlarm();
 void stopAlarm();
 void setupAlertLED();
 void turnOnAlertLED();
@@ -161,6 +168,9 @@ void loop() {
   // Verificar conexión WiFi y reconectar si es necesario
   checkWiFiConnection();
   
+  // Actualizar la alarma (sistema no bloqueante)
+  updateAlarm();
+  
   // Manejar la detección de sueño
   if (sleepDetectionEnabled && !alarmActive) {
     // La detección real se hace en el stream_handler
@@ -187,36 +197,67 @@ void setupBuzzer() {
   Serial.println("Buzzer configurado en pin " + String(BUZZER_PIN));
 }
 
-// Reproducir alarma
+// Reproducir alarma (versión no bloqueante)
 void playAlarm() {
-  Serial.println("Reproduciendo alarma de sueño...");
-  
-  // Encender LED de alerta
-  turnOnAlertLED();
-  
-  // Secuencia de alarma simple con digitalWrite
-  for (int i = 0; i < ALARM_REPEAT_COUNT; i++) {
-    // Tono alto (HIGH)
+  if (!alarmPlaying) {
+    Serial.println("Reproduciendo alarma de sueño...");
+    alarmPlaying = true;
+    alarmStartTime = millis();
+    alarmStep = 0;
+    alarmToneState = false;
+    
+    // Encender LED de alerta
+    turnOnAlertLED();
+    
+    // Iniciar primer tono
     digitalWrite(BUZZER_PIN, HIGH);
-    delay(ALARM_TONE_DURATION);
-    
-    // Tono bajo (LOW)
+    alarmToneState = true;
+  }
+}
+
+// Función para manejar la alarma en el loop principal (no bloqueante)
+void updateAlarm() {
+  if (!alarmPlaying) return;
+  
+  unsigned long currentTime = millis();
+  unsigned long elapsedTime = currentTime - alarmStartTime;
+  
+  // Calcular el paso actual basado en el tiempo transcurrido
+  int expectedStep = elapsedTime / (ALARM_TONE_DURATION * 2 + 100); // 2 tonos + pausa
+  
+  if (expectedStep >= ALARM_REPEAT_COUNT) {
+    // Alarma completada
     digitalWrite(BUZZER_PIN, LOW);
-    delay(ALARM_TONE_DURATION);
-    
-    // Pausa entre repeticiones
-    if (i < ALARM_REPEAT_COUNT - 1) {
-      delay(100);
-    }
+    alarmPlaying = false;
+    Serial.println("Alarma completada");
+    return;
   }
   
-  digitalWrite(BUZZER_PIN, LOW);
-  Serial.println("Alarma completada");
+  // Controlar el estado del tono
+  unsigned long stepStartTime = expectedStep * (ALARM_TONE_DURATION * 2 + 100);
+  unsigned long stepElapsed = elapsedTime - stepStartTime;
+  
+  if (stepElapsed < ALARM_TONE_DURATION) {
+    // Primer tono (alto)
+    if (!alarmToneState) {
+      digitalWrite(BUZZER_PIN, HIGH);
+      alarmToneState = true;
+    }
+  } else if (stepElapsed < ALARM_TONE_DURATION * 2) {
+    // Segundo tono (bajo)
+    if (alarmToneState) {
+      digitalWrite(BUZZER_PIN, LOW);
+      alarmToneState = false;
+    }
+  }
+  // Entre pasos hay una pausa automática
 }
 
 // Detener alarma
 void stopAlarm() {
   digitalWrite(BUZZER_PIN, LOW);
+  alarmPlaying = false;
+  alarmToneState = false;
   turnOffAlertLED(); // Apagar LED de alerta
   Serial.println("Alarma detenida");
 }
