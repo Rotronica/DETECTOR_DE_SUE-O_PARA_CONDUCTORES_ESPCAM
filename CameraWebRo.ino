@@ -176,20 +176,6 @@ void loop() {
     }
   }
   
-  // Prueba simple de pines cada 30 segundos (solo para debug)
-  static unsigned long lastPinTest = 0;
-  if (millis() - lastPinTest > 30000) { // Cada 30 segundos
-    lastPinTest = millis();
-    Serial.println("=== PRUEBA DE PINES ===");
-    Serial.println("Encendiendo LED y Buzzer por 1 segundo...");
-    digitalWrite(ALERT_LED_PIN, HIGH);
-    digitalWrite(BUZZER_PIN, HIGH);
-    delay(1000);
-    digitalWrite(ALERT_LED_PIN, LOW);
-    digitalWrite(BUZZER_PIN, LOW);
-    Serial.println("Prueba de pines completada");
-  }
-  
   // Pequeña pausa para no saturar el CPU
   delay(100);
 }

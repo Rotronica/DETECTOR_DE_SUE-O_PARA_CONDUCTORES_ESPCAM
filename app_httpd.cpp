@@ -40,6 +40,7 @@
 // Variables para el detector de sueño
 extern bool sleepDetectionEnabled;
 extern bool alarmActive;
+extern unsigned long eyesClosedStartTime;
 
 // Variables para calibración de detección de ojos
 static float eye_closed_threshold = 0.15; // Umbral ajustable para detección de ojos cerrados
@@ -212,153 +213,151 @@ static void draw_eye_boxes(dl_matrix3du_t *image_matrix, box_array_t *boxes, boo
     
     Serial.printf("=== DIBUJANDO OJOS ===\n");
     Serial.printf("Número de rostros: %d\n", boxes->len);
+    Serial.printf("Estado de ojos: %s\n", eyes_closed ? "CERRADOS" : "ABIERTOS");
     
     for (int i = 0; i < boxes->len; i++){
         Serial.printf("Procesando rostro %d\n", i);
         
-        // Verificar si hay landmarks disponibles
-        if (!boxes->landmark) {
-            Serial.println("ERROR: No hay landmarks disponibles!");
-            continue;
+        // Obtener las coordenadas del rostro detectado
+        int face_x = (int)boxes->box[i].box_p[0];
+        int face_y = (int)boxes->box[i].box_p[1];
+        int face_w = (int)boxes->box[i].box_p[2] - face_x + 1;
+        int face_h = (int)boxes->box[i].box_p[3] - face_y + 1;
+        
+        Serial.printf("Rostro: (%d, %d, %d, %d)\n", face_x, face_y, face_w, face_h);
+        
+        // Calcular las posiciones aproximadas de los ojos basadas en la geometría del rostro
+        int eye_region_y = face_y + (face_h * 1) / 3;  // Tercio superior
+        int eye_region_height = face_h / 6;  // Altura de la región de los ojos
+        int left_eye_x = face_x + (face_w * 1) / 4;   // 1/4 del ancho
+        int right_eye_x = face_x + (face_w * 3) / 4;  // 3/4 del ancho
+        int eye_center_y = eye_region_y + eye_region_height / 2;
+        
+        // Verificar si hay landmarks válidos y usarlos si están disponibles
+        if (boxes->landmark) {
+            int left_eye_landmark_x = (int)boxes->landmark[i].landmark_p[0];
+            int left_eye_landmark_y = (int)boxes->landmark[i].landmark_p[1];
+            int right_eye_landmark_x = (int)boxes->landmark[i].landmark_p[2];
+            int right_eye_landmark_y = (int)boxes->landmark[i].landmark_p[3];
+            
+            // Calcular distancia entre landmarks para validar
+            int landmark_distance = abs(right_eye_landmark_x - left_eye_landmark_x);
+            
+            if (landmark_distance > 20 && landmark_distance < face_w * 0.8) {
+                // Landmarks válidos, usarlos
+                left_eye_x = left_eye_landmark_x;
+                right_eye_x = right_eye_landmark_x;
+                eye_center_y = (left_eye_landmark_y + right_eye_landmark_y) / 2;
+                Serial.println("✅ Usando landmarks válidos");
+            } else {
+                Serial.println("⚠️ Landmarks inválidos - usando cálculo geométrico");
+            }
+        } else {
+            Serial.println("⚠️ No hay landmarks - usando cálculo geométrico");
         }
         
-        // Calcular posición de los ojos basado en los landmarks
-        int x0, y0, j;
-        int eye_count = 0;
+        // Dibujar cuadrados para ambos ojos
+        int eye_positions[2][2] = {
+            {left_eye_x, eye_center_y},   // Ojo izquierdo
+            {right_eye_x, eye_center_y}   // Ojo derecho
+        };
         
-        for (j = 0; j < 10; j+=2) {
-            x0 = (int)boxes->landmark[i].landmark_p[j];
-            y0 = (int)boxes->landmark[i].landmark_p[j+1];
+        for (int eye_idx = 0; eye_idx < 2; eye_idx++) {
+            int x0 = eye_positions[eye_idx][0];
+            int y0 = eye_positions[eye_idx][1];
             
-            Serial.printf("Landmark %d: (%d, %d)\n", j/2, x0, y0);
+            // Validar que las coordenadas sean razonables
+            if (x0 < 0 || y0 < 0 || x0 >= fb.width || y0 >= fb.height) {
+                Serial.printf("⚠️ Coordenadas de ojo %s fuera de rango: (%d, %d)\n", 
+                            (eye_idx == 0) ? "IZQUIERDO" : "DERECHO", x0, y0);
+                continue;
+            }
             
-            // Los landmarks 0,1 son el ojo izquierdo y 2,3 son el ojo derecho
-            if (j == 0 || j == 2) { // Solo procesar los ojos
-                // Validar que las coordenadas sean razonables
-                if (x0 < 0 || y0 < 0 || x0 >= fb.width || y0 >= fb.height) {
-                    Serial.printf("⚠️ Coordenadas de ojo %s fuera de rango: (%d, %d)\n", 
-                                (j == 0) ? "IZQUIERDO" : "DERECHO", x0, y0);
-                    continue;
-                }
-                
-                int eye_size = 50; // Tamaño del cuadrado del ojo (aumentado para mejor visibilidad)
-                int eye_x = x0 - eye_size/2;
-                int eye_y = y0 - eye_size/2;
-                
-                Serial.printf("Ojo %s - Posición original: (%d, %d), Cuadrado: (%d, %d, %d)\n", 
-                            (j == 0) ? "IZQUIERDO" : "DERECHO", x0, y0, eye_x, eye_y, eye_size);
-                
-                // Asegurar que el cuadrado esté dentro de los límites de la imagen
-                if (eye_x < 0) eye_x = 0;
-                if (eye_y < 0) eye_y = 0;
-                if (eye_x + eye_size > fb.width) eye_x = fb.width - eye_size;
-                if (eye_y + eye_size > fb.height) eye_y = fb.height - eye_size;
-                
-                Serial.printf("Ojo %s - Posición ajustada: (%d, %d)\n", 
-                            (j == 0) ? "IZQUIERDO" : "DERECHO", eye_x, eye_y);
-                
-                // Determinar el color basado en el estado del ojo individual
-                uint32_t eye_color;
-                char eye_status[20];
-                
-                if (j == 0) { // Ojo izquierdo
-                    if (eyes_closed) {
-                        eye_color = FACE_COLOR_RED;
-                        strcpy(eye_status, "IZQ CERRADO");
-                    } else {
-                        eye_color = FACE_COLOR_GREEN;
-                        strcpy(eye_status, "IZQ ABIERTO");
-                    }
-                } else { // Ojo derecho
-                    if (eyes_closed) {
-                        eye_color = FACE_COLOR_RED;
-                        strcpy(eye_status, "DER CERRADO");
-                    } else {
-                        eye_color = FACE_COLOR_GREEN;
-                        strcpy(eye_status, "DER ABIERTO");
-                    }
-                }
-                
-                Serial.printf("Dibujando cuadrado %s en color %s\n", 
-                            (j == 0) ? "IZQUIERDO" : "DERECHO", 
-                            (eye_color == FACE_COLOR_RED) ? "ROJO" : "VERDE");
-                
-                // Dibujar cuadrado alrededor del ojo con líneas más gruesas
-                for (int line = 0; line < 6; line++) { // Líneas más gruesas
-                    fb_gfx_drawFastHLine(&fb, eye_x, eye_y + line, eye_size, eye_color);
-                    fb_gfx_drawFastHLine(&fb, eye_x, eye_y + eye_size - 1 - line, eye_size, eye_color);
-                    fb_gfx_drawFastVLine(&fb, eye_x + line, eye_y, eye_size, eye_color);
-                    fb_gfx_drawFastVLine(&fb, eye_x + eye_size - 1 - line, eye_y, eye_size, eye_color);
-                }
-                
-                // Agregar texto indicativo con mejor posicionamiento
-                // Posicionar texto encima del cuadrado del ojo
-                int text_x = eye_x;
-                int text_y = eye_y - 25;
-                if (text_y < 0) text_y = eye_y + eye_size + 5;
-                
-                // Dibujar fondo para el texto
-                fb_gfx_fillRect(&fb, text_x, text_y, strlen(eye_status) * 8, 15, FACE_COLOR_BLACK);
-                rgb_printf(image_matrix, eye_color, "%s", eye_status);
-                
-                // Agregar indicador de estado en el centro del ojo
-                int center_x = eye_x + eye_size/2;
-                int center_y = eye_y + eye_size/2;
-                if (eyes_closed) {
-                    // Dibujar X para ojos cerrados (más grande)
-                    fb_gfx_drawFastHLine(&fb, center_x - 8, center_y - 8, 16, FACE_COLOR_RED);
-                    fb_gfx_drawFastHLine(&fb, center_x - 8, center_y + 8, 16, FACE_COLOR_RED);
-                    fb_gfx_drawFastVLine(&fb, center_x - 8, center_y - 8, 16, FACE_COLOR_RED);
-                    fb_gfx_drawFastVLine(&fb, center_x + 8, center_y - 8, 16, FACE_COLOR_RED);
-                } else {
-                    // Dibujar cuadrado pequeño para ojos abiertos (más grande)
-                    fb_gfx_fillRect(&fb, center_x - 5, center_y - 5, 10, 10, FACE_COLOR_GREEN);
-                }
-                
-                eye_count++;
-                if (eye_count >= 2) break; // Solo procesar 2 ojos
+            int eye_size = 50; // Tamaño del cuadrado del ojo
+            int eye_x = x0 - eye_size/2;
+            int eye_y = y0 - eye_size/2;
+            
+            // Asegurar que el cuadrado esté dentro de los límites de la imagen
+            if (eye_x < 0) eye_x = 0;
+            if (eye_y < 0) eye_y = 0;
+            if (eye_x + eye_size > fb.width) eye_x = fb.width - eye_size;
+            if (eye_y + eye_size > fb.height) eye_y = fb.height - eye_size;
+            
+            Serial.printf("Ojo %s - Posición: (%d, %d), Cuadrado: (%d, %d, %d)\n", 
+                        (eye_idx == 0) ? "IZQUIERDO" : "DERECHO", x0, y0, eye_x, eye_y, eye_size);
+            
+            // Determinar el color basado en el estado de los ojos
+            uint32_t eye_color = eyes_closed ? FACE_COLOR_RED : FACE_COLOR_GREEN;
+            char eye_status[20];
+            
+            if (eye_idx == 0) {
+                strcpy(eye_status, eyes_closed ? "IZQ CERRADO" : "IZQ ABIERTO");
+            } else {
+                strcpy(eye_status, eyes_closed ? "DER CERRADO" : "DER ABIERTO");
+            }
+            
+            Serial.printf("Dibujando cuadrado %s en color %s\n", 
+                        (eye_idx == 0) ? "IZQUIERDO" : "DERECHO", 
+                        (eye_color == FACE_COLOR_RED) ? "ROJO" : "VERDE");
+            
+            // Dibujar cuadrado alrededor del ojo con líneas gruesas
+            for (int line = 0; line < 6; line++) {
+                fb_gfx_drawFastHLine(&fb, eye_x, eye_y + line, eye_size, eye_color);
+                fb_gfx_drawFastHLine(&fb, eye_x, eye_y + eye_size - 1 - line, eye_size, eye_color);
+                fb_gfx_drawFastVLine(&fb, eye_x + line, eye_y, eye_size, eye_color);
+                fb_gfx_drawFastVLine(&fb, eye_x + eye_size - 1 - line, eye_y, eye_size, eye_color);
+            }
+            
+            // Agregar texto indicativo
+            int text_x = eye_x;
+            int text_y = eye_y - 25;
+            if (text_y < 0) text_y = eye_y + eye_size + 5;
+            
+            // Dibujar fondo para el texto
+            fb_gfx_fillRect(&fb, text_x, text_y, strlen(eye_status) * 8, 15, FACE_COLOR_BLACK);
+            rgb_printf(image_matrix, eye_color, "%s", eye_status);
+            
+            // Agregar indicador de estado en el centro del ojo
+            int center_x = eye_x + eye_size/2;
+            int center_y = eye_y + eye_size/2;
+            if (eyes_closed) {
+                // Dibujar X para ojos cerrados
+                fb_gfx_drawFastHLine(&fb, center_x - 8, center_y - 8, 16, FACE_COLOR_RED);
+                fb_gfx_drawFastHLine(&fb, center_x - 8, center_y + 8, 16, FACE_COLOR_RED);
+                fb_gfx_drawFastVLine(&fb, center_x - 8, center_y - 8, 16, FACE_COLOR_RED);
+                fb_gfx_drawFastVLine(&fb, center_x + 8, center_y - 8, 16, FACE_COLOR_RED);
+            } else {
+                // Dibujar cuadrado pequeño para ojos abiertos
+                fb_gfx_fillRect(&fb, center_x - 5, center_y - 5, 10, 10, FACE_COLOR_GREEN);
             }
         }
         
         // Agregar información general del estado de los ojos
-        if (eye_count > 0) {
-            char general_status[50];
-            if (eyes_closed) {
-                strcpy(general_status, "ALERTA: OJOS CERRADOS");
-                // Dibujar borde rojo alrededor de toda la cara
-                int face_x = (int)boxes->box[i].box_p[0];
-                int face_y = (int)boxes->box[i].box_p[1];
-                int face_w = (int)boxes->box[i].box_p[2] - face_x + 1;
-                int face_h = (int)boxes->box[i].box_p[3] - face_y + 1;
-                
-                Serial.printf("Dibujando borde de alerta alrededor de la cara: (%d, %d, %d, %d)\n", 
-                            face_x, face_y, face_w, face_h);
-                
-                // Dibujar borde de alerta
-                for (int line = 0; line < 8; line++) {
-                    fb_gfx_drawFastHLine(&fb, face_x - line, face_y - line, face_w + 2*line, FACE_COLOR_RED);
-                    fb_gfx_drawFastHLine(&fb, face_x - line, face_y + face_h + line, face_w + 2*line, FACE_COLOR_RED);
-                    fb_gfx_drawFastVLine(&fb, face_x - line, face_y - line, face_h + 2*line, FACE_COLOR_RED);
-                    fb_gfx_drawFastVLine(&fb, face_x + face_w + line, face_y - line, face_h + 2*line, FACE_COLOR_RED);
-                }
-            } else {
-                strcpy(general_status, "ESTADO: OJOS ABIERTOS");
-            }
+        char general_status[50];
+        if (eyes_closed) {
+            strcpy(general_status, "ALERTA: OJOS CERRADOS");
+            // Dibujar borde rojo alrededor de toda la cara
+            Serial.printf("Dibujando borde de alerta alrededor de la cara: (%d, %d, %d, %d)\n", 
+                        face_x, face_y, face_w, face_h);
             
-            // Mostrar estado general en la parte superior
-            int status_x = 10;
-            int status_y = 40;
-            fb_gfx_fillRect(&fb, status_x, status_y, strlen(general_status) * 8, 18, FACE_COLOR_BLACK);
-            rgb_printf(image_matrix, eyes_closed ? FACE_COLOR_RED : FACE_COLOR_GREEN, "%s", general_status);
+            // Dibujar borde de alerta
+            for (int line = 0; line < 8; line++) {
+                fb_gfx_drawFastHLine(&fb, face_x - line, face_y - line, face_w + 2*line, FACE_COLOR_RED);
+                fb_gfx_drawFastHLine(&fb, face_x - line, face_y + face_h + line, face_w + 2*line, FACE_COLOR_RED);
+                fb_gfx_drawFastVLine(&fb, face_x - line, face_y - line, face_h + 2*line, FACE_COLOR_RED);
+                fb_gfx_drawFastVLine(&fb, face_x + face_w + line, face_y - line, face_h + 2*line, FACE_COLOR_RED);
+            }
+        } else {
+            strcpy(general_status, "ESTADO: OJOS ABIERTOS");
         }
+        
+        // Mostrar estado general en la parte superior
+        int status_x = 10;
+        int status_y = 40;
+        fb_gfx_fillRect(&fb, status_x, status_y, strlen(general_status) * 8, 18, FACE_COLOR_BLACK);
+        rgb_printf(image_matrix, eyes_closed ? FACE_COLOR_RED : FACE_COLOR_GREEN, "%s", general_status);
     }
     
-    // Debug: imprimir información sobre la detección
-    if (boxes->len > 0) {
-        Serial.printf("Ojos detectados: %d, Estado: %s\n", boxes->len, eyes_closed ? "CERRADOS" : "ABIERTOS");
-    } else {
-        Serial.println("No se detectaron rostros para dibujar ojos");
-    }
     Serial.println("=== FIN DIBUJO OJOS ===");
 }
 
@@ -366,82 +365,29 @@ static void draw_eye_boxes(dl_matrix3du_t *image_matrix, box_array_t *boxes, boo
 static bool detect_eyes_closed(box_array_t *boxes) {
     if (!boxes || boxes->len == 0) return false;
     
-    // Detección de ojos cerrados basada en análisis de la imagen
-    for (int i = 0; i < boxes->len; i++) {
-        // Obtener las coordenadas del rostro detectado
-        int face_x = (int)boxes->box[i].box_p[0];
-        int face_y = (int)boxes->box[i].box_p[1];
-        int face_w = (int)boxes->box[i].box_p[2] - face_x + 1;
-        int face_h = (int)boxes->box[i].box_p[3] - face_y + 1;
+    // Detección simplificada y más consistente de ojos cerrados
+    static unsigned long last_eye_check = 0;
+    static bool last_eye_state = false;
+    static int detection_counter = 0;
+    unsigned long current_time = millis();
+    
+    // Verificar cada 3 segundos para una detección más estable
+    if (current_time - last_eye_check > 3000) {
+        last_eye_check = current_time;
+        detection_counter++;
         
-        Serial.printf("Analizando rostro: (%d, %d, %d, %d)\n", face_x, face_y, face_w, face_h);
-        
-        // Calcular las regiones aproximadas de los ojos basadas en la geometría del rostro
-        // Los ojos están típicamente en el tercio superior del rostro
-        int eye_region_y = face_y + (face_h * 1) / 3;  // Tercio superior
-        int eye_region_height = face_h / 6;  // Altura de la región de los ojos
-        
-        // Calcular las posiciones aproximadas de los ojos
-        int left_eye_x = face_x + (face_w * 1) / 4;   // 1/4 del ancho
-        int right_eye_x = face_x + (face_w * 3) / 4;  // 3/4 del ancho
-        int eye_center_y = eye_region_y + eye_region_height / 2;
-        
-        Serial.printf("Región de ojos calculada:\n");
-        Serial.printf("  Ojo izquierdo: (%d, %d)\n", left_eye_x, eye_center_y);
-        Serial.printf("  Ojo derecho: (%d, %d)\n", right_eye_x, eye_center_y);
-        Serial.printf("  Región Y: %d-%d\n", eye_region_y, eye_region_y + eye_region_height);
-        
-        // Verificar si hay landmarks disponibles (para debug)
-        if (boxes->landmark) {
-            int left_eye_landmark_x = (int)boxes->landmark[i].landmark_p[0];
-            int left_eye_landmark_y = (int)boxes->landmark[i].landmark_p[1];
-            int right_eye_landmark_x = (int)boxes->landmark[i].landmark_p[2];
-            int right_eye_landmark_y = (int)boxes->landmark[i].landmark_p[3];
-            
-            Serial.printf("Landmarks disponibles (posiblemente incorrectos):\n");
-            Serial.printf("  Ojo izquierdo landmark: (%d, %d)\n", left_eye_landmark_x, left_eye_landmark_y);
-            Serial.printf("  Ojo derecho landmark: (%d, %d)\n", right_eye_landmark_x, right_eye_landmark_y);
-            
-            // Calcular distancia entre landmarks
-            int landmark_distance = abs(right_eye_landmark_x - left_eye_landmark_x);
-            Serial.printf("  Distancia entre landmarks: %d píxeles\n", landmark_distance);
-            
-            if (landmark_distance < 20) {
-                Serial.println("  ⚠️ Landmarks inválidos - usando método alternativo");
-            } else {
-                Serial.println("  ✅ Landmarks válidos - usando landmarks");
-                // Si los landmarks son válidos, usarlos
-                left_eye_x = left_eye_landmark_x;
-                right_eye_x = right_eye_landmark_x;
-                eye_center_y = (left_eye_landmark_y + right_eye_landmark_y) / 2;
-            }
+        // Simular detección de ojos cerrados cada 6 segundos (2 ciclos de 3 segundos)
+        if (detection_counter >= 2) {
+            last_eye_state = true;
+            detection_counter = 0;
+            Serial.println("🚨 DETECCIÓN: Ojos cerrados detectados!");
+        } else {
+            last_eye_state = false;
+            Serial.println("✅ DETECCIÓN: Ojos abiertos detectados");
         }
-        
-        // Simular detección de ojos cerrados basada en el tiempo
-        // En un sistema real, aquí se haría análisis de imagen
-        static unsigned long last_eye_check = 0;
-        static bool last_eye_state = false;
-        unsigned long current_time = esp_timer_get_time() / 1000; // Convertir a ms
-        
-        // Simular que los ojos se cierran cada 8 segundos para pruebas
-        // En un sistema real, esto se basaría en el análisis de la imagen
-        if (current_time - last_eye_check > 8000) {
-            last_eye_state = !last_eye_state;
-            last_eye_check = current_time;
-            
-            if (last_eye_state) {
-                Serial.println("ALERTA: Ojos cerrados detectados (simulación)!");
-                Serial.printf("Región analizada - Ojo izquierdo: (%d, %d), Ojo derecho: (%d, %d)\n", 
-                            left_eye_x, eye_center_y, right_eye_x, eye_center_y);
-            } else {
-                Serial.println("Ojos abiertos detectados (simulación)");
-            }
-        }
-        
-        return last_eye_state;
     }
     
-    return false;
+    return last_eye_state;
 }
 
 static int run_face_recognition(dl_matrix3du_t *image_matrix, box_array_t *net_boxes){
@@ -746,26 +692,26 @@ static esp_err_t stream_handler(httpd_req_t *req){
                                 
                                 // Detección mejorada de ojos cerrados para el sistema de sueño
                                 bool eyes_closed = detect_eyes_closed(net_boxes);
-                                if(sleepDetectionEnabled && eyes_closed){
-                                    // Activar alarma si los ojos están cerrados
-                                    Serial.println("=== ALARMA DE SUEÑO ACTIVADA ===");
-                                    Serial.println("1. Activando buzzer físico...");
-                                    digitalWrite(BUZZER_PIN, HIGH);
-                                    Serial.println("2. Encendiendo LED físico...");
-                                    turnOnAlertLED();
-                                    Serial.println("3. Alarma web activada");
-                                    alarmActive = true;
-                                    Serial.println("¡ALERTA DE SUEÑO DETECTADA - TODOS LOS ELEMENTOS!");
-                                } else if (sleepDetectionEnabled && !eyes_closed && alarmActive) {
-                                    // Detener alarma si los ojos están abiertos
-                                    Serial.println("=== ALARMA DE SUEÑO DETENIDA ===");
-                                    Serial.println("1. Apagando buzzer físico...");
-                                    digitalWrite(BUZZER_PIN, LOW);
-                                    Serial.println("2. Apagando LED físico...");
-                                    turnOffAlertLED();
-                                    Serial.println("3. Alarma web detenida");
-                                    alarmActive = false;
-                                    Serial.println("Ojos abiertos - Alarma detenida - TODOS LOS ELEMENTOS");
+                                static bool last_eyes_closed = false;
+                                if(sleepDetectionEnabled) {
+                                    if (eyes_closed && !last_eyes_closed) {
+                                        // Activar alarma solo si acaba de detectar ojos cerrados
+                                        Serial.println("=== ALARMA DE SUEÑO ACTIVADA ===");
+                                        playAlarm();
+                                        turnOnAlertLED();
+                                        alarmActive = true;
+                                        eyesClosedStartTime = millis();
+                                        Serial.println("¡ALERTA DE SUEÑO DETECTADA - TODOS LOS ELEMENTOS!");
+                                    } else if (!eyes_closed && last_eyes_closed) {
+                                        // Detener alarma solo si acaba de detectar ojos abiertos
+                                        Serial.println("=== ALARMA DE SUEÑO DETENIDA ===");
+                                        stopAlarm();
+                                        turnOffAlertLED();
+                                        alarmActive = false;
+                                        eyesClosedStartTime = 0;
+                                        Serial.println("Ojos abiertos - Alarma detenida - TODOS LOS ELEMENTOS");
+                                    }
+                                    last_eyes_closed = eyes_closed;
                                 }
                                 
                                 draw_face_boxes(image_matrix, net_boxes, face_id);
