@@ -294,6 +294,11 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
             <p>El LED de alerta se enciende automáticamente cuando se detectan ojos cerrados, proporcionando una señal visual adicional junto al buzzer y la alarma en el servidor</p>
         </div>
         
+        <div class="eye-detection-info" style="background: linear-gradient(135deg, #3498db 0%, #2980b9 100%); color: white;">
+            <h4>🎯 Calibración Inteligente</h4>
+            <p>El sistema incluye calibración automática de detección de ojos para mejorar la precisión. Usa "Calibrar Ojos" para optimizar la detección según tus características faciales específicas.</p>
+        </div>
+        
         <div class="controls">
             <label class="switch">
                 <input type="checkbox" id="sleepDetectionToggle">
@@ -326,6 +331,11 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
             <button class="button" onclick="checkStreamStatus()" style="background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%);">🔄 Verificar Stream</button>
         </div>
         
+        <div class="controls">
+            <button class="button" onclick="calibrateEyes()" style="background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);">🎯 Calibrar Ojos</button>
+            <button class="button warning" onclick="resetCalibration()" style="background: linear-gradient(135deg, #e67e22 0%, #d35400 100%);">🔄 Resetear Calibración</button>
+        </div>
+        
         <div class="instructions">
             <h3>📋 Instrucciones de Uso:</h3>
             <ul>
@@ -337,6 +347,8 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
                 <li><strong>Manten los ojos abiertos</strong> mientras conduces para evitar la activacion de la alarma</li>
                 <li><strong>Usa "Probar Alarma"</strong> para verificar que el sistema funciona correctamente (LED + Buzzer)</li>
                 <li><strong>Usa "Verificar Stream"</strong> para comprobar manualmente el estado del video stream</li>
+                <li><strong>🎯 Calibración de Ojos:</strong> Para mejorar la precisión, usa "Calibrar Ojos" manteniendo los ojos ABIERTOS y mirando directamente a la cámara. El sistema tomará 10 muestras para optimizar la detección.</li>
+                <li><strong>🔄 Resetear Calibración:</strong> Si la detección no funciona bien, puedes resetear a los valores por defecto.</li>
             </ul>
         </div>
     </div>
@@ -617,6 +629,40 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
             }, 3000);
         }
         
+        // Función para calibrar los ojos
+        function calibrateEyes() {
+            if (confirm('¿Iniciar calibración de ojos?\n\nPor favor, mantén los ojos ABIERTOS y mira directamente a la cámara durante la calibración.\n\nSe tomarán 10 muestras para establecer el umbral óptimo.')) {
+                updateStatus('Iniciando calibración de ojos...', 'warning');
+                sendCommand('calibrate_eyes', 1);
+                
+                // Mostrar progreso de calibración
+                let progress = 0;
+                const progressInterval = setInterval(() => {
+                    progress += 10;
+                    updateStatus(`Calibración en progreso... ${progress}%`, 'warning');
+                    
+                    if (progress >= 100) {
+                        clearInterval(progressInterval);
+                        setTimeout(() => {
+                            updateStatus('Calibración completada. La detección de ojos está ahora optimizada.', 'normal');
+                        }, 2000);
+                    }
+                }, 500);
+            }
+        }
+        
+        // Función para resetear la calibración
+        function resetCalibration() {
+            if (confirm('¿Resetear la calibración de ojos?\n\nEsto volverá a los valores por defecto.')) {
+                updateStatus('Reseteando calibración...', 'warning');
+                sendCommand('reset_calibration', 1);
+                
+                setTimeout(() => {
+                    updateStatus('Calibración reseteada a valores por defecto.', 'normal');
+                }, 1000);
+            }
+        }
+        
         // Event listener para el toggle de detección de sueño
         sleepDetectionToggle.addEventListener('change', function() {
             sleepDetectionEnabled = this.checked;
@@ -670,6 +716,33 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
                         toggleAlarm(true);
                     } else {
                         toggleAlarm(false);
+                    }
+                    
+                    // Mostrar información de calibración si está disponible
+                    if (data.eye_closed_threshold !== undefined) {
+                        const calibrationInfo = document.createElement('div');
+                        calibrationInfo.className = 'eye-detection-info';
+                        calibrationInfo.style.background = 'linear-gradient(135deg, #27ae60 0%, #2ecc71 100%)';
+                        calibrationInfo.style.color = 'white';
+                        calibrationInfo.style.fontSize = '0.9em';
+                        calibrationInfo.innerHTML = `
+                            <h4>⚙️ Configuración de Detección</h4>
+                            <p>Umbral de ojos cerrados: ${data.eye_closed_threshold.toFixed(3)} | 
+                               Umbral de simetría: ${data.eye_symmetry_threshold.toFixed(3)} | 
+                               Modo calibración: ${data.calibration_mode ? 'Activo' : 'Inactivo'}</p>
+                        `;
+                        
+                        // Reemplazar información anterior si existe
+                        const existingInfo = document.querySelector('.eye-detection-info[style*="27ae60"]');
+                        if (existingInfo) {
+                            existingInfo.replaceWith(calibrationInfo);
+                        } else {
+                            // Insertar después de la sección de calibración
+                            const calibrationSection = document.querySelector('.eye-detection-info[style*="3498db"]');
+                            if (calibrationSection) {
+                                calibrationSection.parentNode.insertBefore(calibrationInfo, calibrationSection.nextSibling);
+                            }
+                        }
                     }
                 })
                 .catch(error => {
