@@ -4,8 +4,8 @@
 // ============================================================================
 // CONFIGURACIÓN WIFI
 // ============================================================================
-#define WIFI_SSID "SUPERSONIC"
-#define WIFI_PASSWORD "Long5756HNR"
+#define WIFI_SSID "Rodri_tex"
+#define WIFI_PASSWORD "123456789"
 
 // ============================================================================
 // CONFIGURACIÓN DEL BUZZER

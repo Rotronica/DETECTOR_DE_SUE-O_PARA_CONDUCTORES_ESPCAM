@@ -731,17 +731,17 @@ const char sleep_detection_html[] PROGMEM = R"rawliteral(
                                Umbral de simetría: ${data.eye_symmetry_threshold.toFixed(3)} | 
                                Modo calibración: ${data.calibration_mode ? 'Activo' : 'Inactivo'}</p>
                         `;
-                        
-                        // Reemplazar información anterior si existe
-                        const existingInfo = document.querySelector('.eye-detection-info[style*="27ae60"]');
-                        if (existingInfo) {
-                            existingInfo.replaceWith(calibrationInfo);
-                        } else {
-                            // Insertar después de la sección de calibración
-                            const calibrationSection = document.querySelector('.eye-detection-info[style*="3498db"]');
-                            if (calibrationSection) {
-                                calibrationSection.parentNode.insertBefore(calibrationInfo, calibrationSection.nextSibling);
-                            }
+                        // Eliminar todos los bloques previos de configuración de detección
+                        document.querySelectorAll('.eye-detection-info').forEach(e => {
+                            if (e.innerText.includes('Configuración de Detección')) e.remove();
+                        });
+                        // Insertar dentro del contenedor principal, después del header
+                        const container = document.querySelector('.container');
+                        const header = container.querySelector('.header');
+                        if (container && header) {
+                            container.insertBefore(calibrationInfo, header.nextSibling);
+                        } else if (container) {
+                            container.insertBefore(calibrationInfo, container.firstChild);
                         }
                     }
                 })
